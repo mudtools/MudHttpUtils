@@ -257,86 +257,58 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                 });
     }
 
-    /// <summary>带容量上限的策略缓存写入；超限时按插入序淘汰最旧条目。</summary>
+    /// <summary>适配器策略缓存写入（容量上限 + 插入序淘汰，CR-15 统一核心）。</summary>
     private object GetOrAddPolicy(PolicyCacheKey key, Func<object> factory)
-    {
-        if (_policyCache.TryGetValue(key, out var existing))
-            return existing;
+        => GetOrAddCore(_policyCache, _policyCacheOrder, _options.MaxPolicyCacheSize, logFull: true, onEvicted: null, key, factory);
 
-        var max = _options.MaxPolicyCacheSize;
-        if (max > 0 && _policyCache.Count >= max)
-        {
-            TrimPolicyCache(_policyCache, _policyCacheOrder, max, logFull: true);
-        }
-
-        var created = false;
-        var policy = _policyCache.GetOrAdd(key, _ =>
-        {
-            created = true;
-            return factory();
-        });
-
-        if (created)
-            _policyCacheOrder.Enqueue(key);
-
-        return policy;
-    }
-
-    /// <summary>
-    /// 获取或创建与结果类型无关的共享策略（熔断、超时）。
-    /// </summary>
-    /// <remarks>
-    /// 容量取共享下限与 <see cref="ResilienceOptions.MaxPolicyCacheSize"/> 的较大者，仅作内存兜底。
-    /// </remarks>
+    /// <summary>共享策略（熔断/超时）缓存写入；容量取共享下限与配置上限的较大者。</summary>
     private AsyncPolicy GetOrAddSharedPolicy(PolicyCacheKey key, Func<AsyncPolicy> factory)
     {
-        if (_sharedPolicyCache.TryGetValue(key, out var existing))
-            return existing;
-
         var configured = _options.MaxPolicyCacheSize;
         var max = configured <= 0 ? 0 : Math.Max(SharedPolicyCacheFloor, configured);
-        if (max > 0 && _sharedPolicyCache.Count >= max)
-        {
-            TrimPolicyCache(_sharedPolicyCache, _sharedPolicyCacheOrder, max, logFull: false, onEvicted: RemoveObservedStateForKey);
-        }
-
-        var created = false;
-        var policy = _sharedPolicyCache.GetOrAdd(key, _ =>
-        {
-            created = true;
-            return factory();
-        });
-
-        if (created)
-            _sharedPolicyCacheOrder.Enqueue(key);
-
-        return policy;
+        return GetOrAddCore(_sharedPolicyCache, _sharedPolicyCacheOrder, max, logFull: false, onEvicted: RemoveObservedStateForKey, key, factory);
     }
 
     /// <summary>
-    /// 按插入序淘汰最旧条目（每轮约 1/8，至少 1 条），使容量成为软上限。
+    /// 统一的策略缓存写入核心（CR-15）：容量上限 + 插入序 FIFO 软上限淘汰 + 可选淘汰回调，
+    /// 供适配器册与共享策略册共用，消除两套重复实现（行为与原实现等价）。
     /// </summary>
-    /// <param name="cache">目标缓存。</param>
-    /// <param name="order">与 <paramref name="cache"/> 配对的插入序队列。</param>
-    /// <param name="max">容量上限。</param>
-    /// <param name="logFull">是否输出 <c>PolicyCacheFull</c> 警告（共享册的兜底淘汰不重复告警）。</param>
-    /// <param name="onEvicted">淘汰回调，共享策略册用于同步清理熔断状态。</param>
-    private void TrimPolicyCache<TValue>(
+    private TValue GetOrAddCore<TValue>(
         ConcurrentDictionary<PolicyCacheKey, TValue> cache,
         ConcurrentQueue<PolicyCacheKey> order,
         int max,
         bool logFull,
-        Action<PolicyCacheKey>? onEvicted = null)
+        Action<PolicyCacheKey>? onEvicted,
+        PolicyCacheKey key,
+        Func<TValue> factory)
     {
-        if (logFull)
-            MudHttpClientLog.PolicyCacheFull(_logger, max);
+        if (cache.TryGetValue(key, out var existing))
+            return existing;
 
-        var evictCount = Math.Max(1, max / 8);
-        for (var i = 0; i < evictCount && order.TryDequeue(out var oldest); i++)
+        if (max > 0 && cache.Count >= max)
         {
-            if (cache.TryRemove(oldest, out _))
-                onEvicted?.Invoke(oldest);
+            if (logFull)
+                MudHttpClientLog.PolicyCacheFull(_logger, max);
+
+            var evictCount = Math.Max(1, max / 8);
+            for (var i = 0; i < evictCount && order.TryDequeue(out var oldest); i++)
+            {
+                if (cache.TryRemove(oldest, out _))
+                    onEvicted?.Invoke(oldest);
+            }
         }
+
+        var created = false;
+        var value = cache.GetOrAdd(key, _ =>
+        {
+            created = true;
+            return factory();
+        });
+
+        if (created)
+            order.Enqueue(key);
+
+        return value;
     }
 
     /// <summary>

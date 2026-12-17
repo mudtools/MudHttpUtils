@@ -14,7 +14,8 @@ namespace Mud.HttpUtils;
 internal sealed class EnhancedHttpClientFactory : IEnhancedHttpClientFactory
 {
     private readonly IServiceProvider _serviceProvider;
-    private readonly ConcurrentDictionary<string, Lazy<IEnhancedHttpClient>> _clientCache = new(StringComparer.Ordinal);
+    private const int DefaultClientCacheCapacity = 1024;
+    private readonly BoundedAppCache<IEnhancedHttpClient> _clientCache;
     private readonly IOptions<EnhancedHttpClientFactoryOptions> _options;
 
     /// <inheritdoc/>
@@ -24,6 +25,7 @@ internal sealed class EnhancedHttpClientFactory : IEnhancedHttpClientFactory
         // 所有 TFM 统一持有工厂委托表 —— 本缓存成为命名客户端的**唯一**缓存，
         // 从而 Invalidate/InvalidateAll（配置热更新）对 keyed 解析路径同样生效。
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _clientCache = new BoundedAppCache<IEnhancedHttpClient>(DefaultClientCacheCapacity, CreateClientCore);
     }
 
     /// <summary>
@@ -40,9 +42,8 @@ internal sealed class EnhancedHttpClientFactory : IEnhancedHttpClientFactory
         if (string.IsNullOrWhiteSpace(clientName))
             throw new ArgumentNullException(nameof(clientName));
 
-        // 使用 Lazy<T> 确保 CreateClientCore 在并发场景下只被调用一次，
-        // 避免 GetOrAdd 的已知竞态导致多余实例创建
-        return _clientCache.GetOrAdd(clientName, name => new Lazy<IEnhancedHttpClient>(() => CreateClientCore(name))).Value;
+        // CR-14：BoundedAppCache 内部以 Lazy 保证并发首访只创建一次，并施加容量上限 + 淘汰。
+        return _clientCache.GetOrCreate(clientName)!;
     }
 
     public bool Invalidate(string clientName)
@@ -50,12 +51,12 @@ internal sealed class EnhancedHttpClientFactory : IEnhancedHttpClientFactory
         if (string.IsNullOrWhiteSpace(clientName))
             throw new ArgumentNullException(nameof(clientName));
 
-        return _clientCache.TryRemove(clientName, out _);
+        return _clientCache.Invalidate(clientName);
     }
 
     public void InvalidateAll()
     {
-        _clientCache.Clear();
+        _clientCache.InvalidateAll();
     }
 
     /// <summary>经工厂委托表创建并缓存客户端实例。</summary>

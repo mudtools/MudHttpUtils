@@ -22,7 +22,8 @@ public sealed class AppHttpClientFactory<TAppContext> : IAppHttpClientFactory<TA
     private readonly IEnhancedHttpClientFactory _clientFactory;
     private readonly IServiceProvider _serviceProvider;
     private readonly string _clientNamePrefix;
-    private readonly ConcurrentDictionary<string, IEnhancedHttpClient> _cache = new(StringComparer.Ordinal);
+    private const int DefaultClientCacheCapacity = 1024;
+    private readonly BoundedAppCache<IEnhancedHttpClient> _cache;
 
     /// <summary>构造默认实现。</summary>
     /// <param name="clientFactory">命名客户端工厂（解析与失效）。</param>
@@ -40,6 +41,7 @@ public sealed class AppHttpClientFactory<TAppContext> : IAppHttpClientFactory<TA
         if (string.IsNullOrWhiteSpace(clientNamePrefix))
             throw new ArgumentException("命名客户端前缀不得为空。", nameof(clientNamePrefix));
         _clientNamePrefix = clientNamePrefix;
+        _cache = new BoundedAppCache<IEnhancedHttpClient>(DefaultClientCacheCapacity, CreateClientCore);
     }
 
     /// <inheritdoc />
@@ -50,7 +52,8 @@ public sealed class AppHttpClientFactory<TAppContext> : IAppHttpClientFactory<TA
         if (string.IsNullOrEmpty(appContext.AppKey))
             throw new ArgumentException("应用上下文的 AppKey 不得为空（命名与缓存依据）。", nameof(appContext));
 
-        return _cache.GetOrAdd(appContext.AppKey, CreateClientCore);
+        // CR-14：BoundedAppCache 施加容量上限 + 淘汰（CreateClientCore 不返回 null）。
+        return _cache.GetOrCreate(appContext.AppKey)!;
     }
 
     /// <inheritdoc />
@@ -59,7 +62,7 @@ public sealed class AppHttpClientFactory<TAppContext> : IAppHttpClientFactory<TA
         if (string.IsNullOrEmpty(appKey))
             return;
 
-        _cache.TryRemove(appKey, out _);
+        _cache.Invalidate(appKey);
         _clientFactory.Invalidate(_clientNamePrefix + "-" + appKey);
     }
 
