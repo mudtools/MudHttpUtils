@@ -1,11 +1,10 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记方法级超时时间（毫秒），覆盖全局 <c>Timeout</c> 配置。
+/// 标注方法级的请求超时时间（毫秒）。
 /// </summary>
 /// <remarks>
-/// 与方法级 <c>[Retry]</c> 一致，声明本特性的方法只应用本方法的超时策略，
-/// 不再叠加全局超时策略（方法级优先）。
+/// 与方法级重试一致，标注本特性的方法只应用本方法的超时，全局超时配置对其不生效。
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public sealed class TimeoutAttribute : Attribute

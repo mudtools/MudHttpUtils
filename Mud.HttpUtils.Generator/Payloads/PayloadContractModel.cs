@@ -46,7 +46,7 @@ internal sealed class PayloadFieldModel
 /// </summary>
 /// <remarks>
 /// 诊断在 <c>Transform</c> 期生成：该阶段持有语义模型（可解析转换器方法），
-/// 但<b>不能</b>报告诊断（无 <see cref="SourceProductionContext"/>）；故随模型携带至执行期。
+/// 但不能报告诊断（无 <see cref="SourceProductionContext"/>）；故随模型携带至执行期。
 /// </remarks>
 internal sealed class PayloadDiagnostic
 {
@@ -77,12 +77,12 @@ internal sealed class PayloadDiagnostic
 /// <remarks>
 /// <para>
 /// 等价性以 <see cref="Fingerprint"/> 为准（照 <c>Models.InterfaceModel</c> 的既有范式）：
-/// 指纹覆盖渲染产物所依赖的<b>全部</b>输入（类型、契约参数、逐字段元素名/属性名/预渲染右值/诊断），
+/// 指纹覆盖渲染产物所依赖的全部输入（类型、契约参数、逐字段元素名/属性名/预渲染右值/诊断），
 /// 因此「指纹相同 ⇒ 渲染结果相同」，可安全地以指纹做增量比较。
 /// </para>
 /// <para>
 /// 目的：改 A 类不触发 B 类重生成（<c>WithComparer</c> + 逐项注册点）；
-/// 改字段顺序、元素名、转换方法名则必然触发<b>本类</b>重生成。
+/// 改字段顺序、元素名、转换方法名则必然触发本类重生成。
 /// </para>
 /// </remarks>
 internal sealed class PayloadContractModel : IEquatable<PayloadContractModel>

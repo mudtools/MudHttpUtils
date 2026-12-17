@@ -17,20 +17,12 @@ namespace Mud.HttpUtils;
 /// </summary>
 public static class MudHttpHealthChecksExtensions
 {
-    /// <summary>
-    /// 添加 Mud.HttpUtils 内置健康检查（令牌刷新 + 熔断器）到依赖注入容器。
-    /// </summary>
+    /// <summary>注册内置健康检查。</summary>
     /// <param name="services">服务集合。</param>
-    /// <param name="configure">可选的配置委托，可同时配置令牌刷新与熔断器健康检查选项。</param>
-    /// <returns>服务集合（链式调用）。</returns>
+    /// <param name="configure">可选的配置委托，同时作用于令牌刷新与熔断器健康检查。</param>
+    /// <returns>服务集合，用于链式调用。</returns>
     /// <remarks>
-    /// 注册的健康检查：
-    /// <list type="bullet">
-    /// <item><c>mud_token_refresh</c>：基于 <see cref="TokenRefreshStatsCollector"/> 窗口期失败率判定。</item>
-    /// <item><c>mud_circuit_breaker</c>：基于 <see cref="CircuitBreakerStateObserver"/> 当前熔断器状态判定。</item>
-    /// </list>
-    /// 两个健康检查均标记 <c>mud</c> 标签，可通过 <c>MapHealthChecks("/health")</c> 暴露端点，
-    /// 或使用 <c>MapHealthChecks("/health/mud", new HealthCheckOptions { Predicate = h => h.Tags.Contains("mud") })</c> 单独暴露。
+    /// 注册令牌刷新与熔断器两个检查，均标记 mud 标签，可按标签筛选后单独暴露端点。
     /// </remarks>
     public static IServiceCollection AddMudHttpHealthChecks(
     this IServiceCollection services,

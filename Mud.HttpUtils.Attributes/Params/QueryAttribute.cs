@@ -9,33 +9,17 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记参数或方法作为 HTTP 查询参数（Query String）。
+/// 标注参数、接口或方法添加查询参数。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数、接口或方法上，指示将参数添加为 URL 查询字符串。支持自定义参数名称、格式化和别名。
-/// 可以在方法级别应用多次以添加多个固定查询参数。
-/// </para>
+/// 参数级取参数值，方法级与接口级添加固定查询参数，可重复标注。
+/// 名称、格式化、别名与集合格式由本特性的属性配置。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 参数作为查询字符串
 /// [Get("/api/users")]
 /// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Query] string? keyword, [Query] int page = 1);
-/// 
-/// // 自定义参数名称
-/// [Get("/api/users")]
-/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Query("page_size")] int pageSize);
-/// 
-/// // 方法级别添加固定查询参数
-/// [Get("/api/users")]
-/// [Query("status", "active")]
-/// Task&lt;List&lt;User&gt;&gt; GetActiveUsersAsync();
-/// 
-/// // 使用别名
-/// [Get("/api/users")]
-/// Task&lt;List&lt;User&gt;&gt; SearchAsync([Query("q", AliasAs = "keyword")] string search);
-/// </code>
+///
+/// [Query("status", "active")] Task&lt;List&lt;User&gt;&gt; GetActiveAsync();
 /// </example>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Interface | AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = true)]
 public sealed class QueryAttribute : Attribute

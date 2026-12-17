@@ -13,15 +13,15 @@ namespace Mud.HttpUtils.Models.Payloads;
 /// 载荷字段映射的渲染器（模型 → 生成代码文本）。
 /// </summary>
 /// <remarks>
-/// <para><b>渲染纪律</b>：</para>
+/// <para>渲染纪律：</para>
 /// <list type="number">
-///   <item><b>一律 <c>global::</c> 全限定、零 <c>using</c> 依赖</b>：消除「消费方 GlobalUsings / 命名空间差异 ⇒ 生成代码编译失败」；</item>
-///   <item><b>不使用 <c>static</c> lambda</b>：<c>static</c> 匿名函数是 C# 9 特性，而
-///     <c>netstandard2.0</c> 外部消费工程的<b>默认</b> <c>LangVersion</c> 是 7.3（实测 CS8370）。
-///     生成物按「C# 7.3 可编译」基线书写，无捕获性由<b>生成器本身</b>保证
+///   <item>一律 <c>global::</c> 全限定、零 <c>using</c> 依赖：消除「消费方 GlobalUsings / 命名空间差异 ⇒ 生成代码编译失败」；</item>
+///   <item>不使用 <c>static</c> lambda：<c>static</c> 匿名函数是 C# 9 特性，而
+///     <c>netstandard2.0</c> 外部消费工程的默认 <c>LangVersion</c> 是 7.3（实测 CS8370）。
+///     生成物按「C# 7.3 可编译」基线书写，无捕获性由生成器本身保证
 ///     （只输出形参 <c>t</c>/<c>n</c> 与转换器静态方法的调用，无任何外层变量引用）；</item>
 ///   <item>固定 <c>\n</c> 换行、4 空格缩进（跨平台字节一致）；</item>
-///   <item>生成成员带 XML 文档注释：<c>// &lt;auto-generated/&gt;</c> 头<b>不</b>抑制 CS1591，
+///   <item>生成成员带 XML 文档注释：<c>// &lt;auto-generated/&gt;</c> 头不抑制 CS1591，
 ///     消费方启用 <c>GenerateDocumentationFile</c> 时会因公共成员缺注释告警；</item>
 ///   <item>仅生成 <c>partial</c> 成员（类名与属性由消费方手写，公共 API 的 XML 文档亦由消费方负责）。</item>
 /// </list>
@@ -38,8 +38,8 @@ internal static class PayloadFieldMapRenderer
     /// 需补 <c>@</c> 前缀。
     /// </summary>
     /// <remarks>
-    /// <b>为什么必需</b>：消费方可以把类名 / 属性名写成 <c>@class</c> / <c>@event</c>（XML 载荷里
-    /// <c>event</c>、<c>default</c>、<c>class</c> 都是常见元素名），而 <c>ISymbol.Name</c> <b>不含</b> <c>@</c>
+    /// 为什么必需：消费方可以把类名 / 属性名写成 <c>@class</c> / <c>@event</c>（XML 载荷里
+    /// <c>event</c>、<c>default</c>、<c>class</c> 都是常见元素名），而 <c>ISymbol.Name</c> 不含 <c>@</c>
     /// （取到的是 <c>"event"</c>）⇒ 直接拼接会产出 <c>t.event = …</c> 或 <c>partial class class</c>，
     /// 让**生成文件**报一堆语法错误（实测 <c>CS1001</c> / <c>CS1519</c> / <c>CS1513</c> / <c>CS0260</c>，
     /// 且 <c>[PayloadContract]</c> 类会连带报 CS0260「缺少 partial 修饰符」这种指向错误位置的失败）。

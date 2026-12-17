@@ -11,23 +11,13 @@ using System.Collections.Generic;
 namespace Mud.HttpUtils.Payloads;
 
 /// <summary>
-/// 字段映射表的<b>唯一构建原语</b>与默认实现（fluent <see cref="Map"/> 链）。
+/// 构建字段映射表并提供默认实现。
 /// </summary>
 /// <typeparam name="T">目标载荷类型。</typeparam>
 /// <remarks>
-/// <para>
-/// 本类的 fluent 链是<b>受支持的公共 API</b>（手写链），生成器只是「另一种写链的方式」：
-/// 两条路径产出<b>完全同构</b>的运行时对象，故消费方可逐类渐进迁移（加特性 + 删手写链），
-/// 随时可回退，且生成器缺席时体系仍完整可用。
-/// </para>
-/// <para>
-/// <b>不可变性</b>：<see cref="Map"/> 仅允许在构造期（链式调用）使用；
-/// 链构建完成后实例即为只读，可安全地作为 <c>static</c> 单例被多线程共享。
-/// </para>
-/// <para>
-/// <c>new()</c> 约束服务于 <see cref="IPayloadContractAccessor.CreateInstance"/>：
-/// 约束在<b>编译期</b>表达契约，运行期不做防御性检查（失败应发生在开发期而非生产期）。
-/// </para>
+/// 链式 <see cref="Map"/> 仅在构建期使用，构建完成后实例只读，可作为静态单例被多线程共享。
+/// 手写链与生成器产出的映射表在运行时同构，可按类渐进切换。
+/// new 约束服务于 <see cref="IPayloadContractAccessor.CreateInstance"/>，运行期不做防御性检查。
 /// </remarks>
 public sealed class PayloadFieldMap<T> : IPayloadFieldMap<T>, IPayloadContractAccessor
     where T : class, new()
@@ -66,10 +56,7 @@ public sealed class PayloadFieldMap<T> : IPayloadFieldMap<T>, IPayloadContractAc
     /// <returns>自身，供链式调用。</returns>
     /// <exception cref="ArgumentException"><paramref name="element"/> 为空，或在同一映射表内重复。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="binder"/> 为 <see langword="null"/>。</exception>
-    /// <remarks>
-    /// 空 / 重复元素名<b>快速失败</b>：生成器已在编译期报 <c>PAYLOAD006</c>，运行期抛异常属
-    /// 「生成物与上游版本不匹配」的信号（旧生成物 + 新上游），显式失败优于静默覆盖。
-    /// </remarks>
+    /// <remarks>元素名的非空性与唯一性在构建期即失败，不在绑定期暴露。</remarks>
     public PayloadFieldMap<T> Map(string element, PayloadFieldBinder<T> binder)
     {
         if (string.IsNullOrEmpty(element))
@@ -97,10 +84,7 @@ public sealed class PayloadFieldMap<T> : IPayloadFieldMap<T>, IPayloadContractAc
     public string? ScopeFallback { get; }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// 首次访问时物化并缓存（避免 <see cref="Bind"/> / <see cref="ResolveScope"/> 每次分配迭代器）；
-    /// 并发下最坏情况是重复构建一次完全相同的数组，属良性竞态。
-    /// </remarks>
+    /// <remarks>首次访问时构建并缓存；并发下最坏重复构建一次，属良性竞态。</remarks>
     public IReadOnlyList<string> Elements
     {
         get

@@ -22,7 +22,7 @@ internal static class AppKeyValidator
     /// 判断标识是否合法（不抛异常）：非空、长度不超过 <see cref="MaxLength"/>，
     /// 且仅由字母、数字、<c>'.'</c>、<c>'_'</c>、<c>'-'</c> 组成（首字符必须是字母或数字）。
     /// </summary>
-    /// <remarks>本方法是格式规则的<b>唯一实现</b>：公开门面 <see cref="AppKey.IsValid"/> 直接委托此处，
+    /// <remarks>本方法是格式规则的唯一实现：公开门面 <see cref="AppKey.IsValid"/> 直接委托此处，
     /// 避免规则在多处各写一份而出现行为漂移。</remarks>
     /// <param name="value">待校验的标识。</param>
     /// <returns>合法返回 <c>true</c>，否则 <c>false</c>。</returns>

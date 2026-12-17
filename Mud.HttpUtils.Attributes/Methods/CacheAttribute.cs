@@ -8,31 +8,15 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记方法启用响应缓存功能。
+/// 标注方法启用响应缓存。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法上，指示该方法的响应结果应被缓存。支持自定义缓存时长、缓存键模板、
-/// 按用户区分与滑动过期等配置。
-/// </para>
+/// 缓存时长由构造参数或 <see cref="DurationSeconds"/> 给出，键模板、按用户区分与滑动过期可选配置。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 基本缓存（5分钟）
-/// [Get("/api/users")]
-/// [Cache(300)]
-/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync();
-/// 
-/// // 自定义缓存键和滑动过期
-/// [Get("/api/users/{id}")]
-/// [Cache(600, CacheKeyTemplate = "user_{id}", UseSlidingExpiration = true)]
-/// Task&lt;User&gt; GetUserAsync(int id);
-/// 
-/// // 按用户区分缓存
-/// [Get("/api/profile")]
-/// [Cache(300, VaryByUser = true)]
-/// Task&lt;Profile&gt; GetProfileAsync();
-/// </code>
+/// [Get("/api/users/{page}")]
+/// [Cache(300, CacheKeyTemplate = "users_{page}", VaryByUser = true)]
+/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Path] int page);
 /// </example>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public sealed class CacheAttribute : Attribute
@@ -68,13 +52,7 @@ public sealed class CacheAttribute : Attribute
     /// 获取或设置一个值，该值指示是否使用滑动过期。
     /// </summary>
     /// <remarks>
-    /// 启用后，每次访问缓存项都会重置过期时间。
-    /// 生成器已支持该属性 —— 经 <see cref="Mud.HttpUtils.CacheOptions.UseSlidingExpiration"/>
-    /// 传递至缓存层（<c>IHttpResponseCache.Set(key, value, expiration, useSlidingExpiration)</c>）。
+    /// 启用后每次访问缓存项都会重置过期时间，并经缓存选项传递至缓存实现。
     /// </remarks>
     public bool UseSlidingExpiration { get; set; }
 }
-
-// 原 Priority 属性与 CachePriority 枚举已移除 —— 生成器从未处理该属性
-// （此前为 [Obsolete] 警告，设置时产生 HTTPCLIENT019 提示；移除后使用将报 CS0117/CS0246）。
-// 该属性无运行时消费点，属静默失效配置，故直接移除而非保留。

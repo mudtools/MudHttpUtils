@@ -12,12 +12,7 @@ public partial class DefaultAppManager<TAppContext>
 {
 
     /// <inheritdoc />
-    /// <remarks>
-    /// MA-03 修复：标记为 virtual，允许子类（如 FeishuAppManager）override 而非使用 new 隐藏。
-    /// 此前该方法非 virtual，子类使用 new 隐藏后，通过 IAppManager 接口调用时仍执行基类方法，导致 FeishuAppManager 的默认应用解析逻辑被绕过。
-    /// B2：二次读取容忍"默认应用刚被移除"的并发窗口，避免把"默认应用已被移除"
-    /// 误报为"未找到应用标识 xxx"。
-    /// </remarks>
+    /// <remarks>派生类可覆盖：未设置默认应用或默认应用已被移除时抛 <see cref="InvalidOperationException"/>，存在其它应用时改为回退。</remarks>
     public virtual TAppContext GetDefaultApp()
     {
         var defaultKey = Volatile.Read(ref _defaultAppKey);
@@ -27,15 +22,12 @@ public partial class DefaultAppManager<TAppContext>
         if (_registry.TryGet(defaultKey!, out var context))
             return context!;
 
-        // G3/B8：默认键指向懒加载项时，首次 GetDefaultApp 才实例化（与 GetApp 同口径）。
+        // 默认键指向懒加载项时，首次读取才实例化（与按 appKey 解析同口径）。
         if (TryMaterializeLazy(defaultKey!, out var lazyDefault))
             return lazyDefault;
 
-        // 原"二次读取"循环两次迭代读取同一组变量（除外部改写外行为完全一致），
-        // 并不能容忍"默认应用刚被移除"的窗口。改为锁内收敛：从仍存在的应用里选一个作为新默认值，
-        // 只在确实无任何应用时才抛出。
-        // AM2-04：回退候选纳入"仅声明"的懒加载项（不在此处物化，避免锁内执行用户工厂）；
-        // 选中声明态键后下一次 GetDefaultApp 会经上面的 TryMaterializeLazy 正常物化。
+        // 默认键失效时在锁内收敛：从仍存在的应用里选一个作为新默认值，确实无任何应用时才抛出。
+        // 回退候选纳入仅声明的懒加载项，此处不物化，避免在锁内执行用户工厂。
         string? pickedKey = null;
         lock (_defaultKeyLock)
         {
@@ -46,7 +38,7 @@ public partial class DefaultAppManager<TAppContext>
 
         if (pickedKey is not null)
         {
-            // AM2-11：回退改变了默认应用指向 ⇒ 可观测。事件在锁外发布，避免订阅者在持锁状态下回调管理器。
+            // 回退改变了默认应用指向，事件在锁外发布，避免订阅者在持锁状态下回调管理器。
             RaiseDefaultAppChanged(pickedKey);
 
             if (_registry.TryGet(pickedKey, out var fallbackContext))
@@ -61,14 +53,10 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// 选出"回退默认应用"的候选键：优先已物化的应用，其次按序数序取"仅声明"的懒加载键（<b>不物化</b>）。
+    /// 选出回退默认应用候选键：优先已物化应用，其次按序数序取仅声明的懒加载键。
     /// </summary>
     /// <returns>候选键；无任何可用应用时返回 <c>null</c>。</returns>
-    /// <remarks>
-    /// <b>AM2-04</b>：此前 <see cref="GetDefaultApp"/> 与 <see cref="RemoveApp"/> 两处回退各自枚举
-    /// <c>_registry</c>，导致"仅剩懒加载声明"时默认键被置空 ⇒ <c>HasApp</c> 为 <c>true</c> 但
-    /// <c>GetDefaultApp</c> 抛"未设置默认应用"，后续全部请求硬失败。本方法为二者<b>唯一</b>候选来源。
-    /// </remarks>
+    /// <remarks>本方法是默认应用回退的唯一候选来源，选中懒加载声明时不在此处物化。</remarks>
     private string? PickFallbackKey()
     {
         foreach (var candidate in _registry.EnumerateKeys())
@@ -89,13 +77,11 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <inheritdoc />
-    /// <remarks>G3：改为 <c>virtual</c> —— 此前派生类无法拦截"默认键读取"，是影子注册表的另一半。</remarks>
+    /// <remarks>派生类可覆盖默认键的读取。</remarks>
     public virtual string? DefaultAppKey => Volatile.Read(ref _defaultAppKey);
 
     /// <inheritdoc />
-    /// <remarks>
-    /// G3：改为 <c>virtual</c>；默认实现委托给 <see cref="TrySetDefaultAppKeyCore"/>（保持既有"必须已注册"语义）。
-    /// </remarks>
+    /// <remarks>默认实现要求应用已注册，并在默认键实际变化时发布配置变更事件。</remarks>
     public virtual bool TrySetDefaultApp(string appKey)
     {
         var before = Volatile.Read(ref _defaultAppKey);
@@ -110,18 +96,15 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// G3/B8：默认应用键的<b>原子写入</b>入口，可按需跳过"必须已注册"校验。
+    /// 原子写入默认应用键，可跳过必须已注册的校验。
     /// </summary>
     /// <param name="appKey">应用标识。</param>
     /// <param name="requireRegistered">
-    /// 为 <c>true</c>（默认）时保持既有语义：应用未注册（含未声明懒加载）即返回 <c>false</c>；
-    /// 为 <c>false</c> 时跳过该校验 —— 供派生类/懒加载场景"先声明默认键、应用稍后才实例化"使用。
+    /// 为 <c>true</c> 时应用未注册（含未声明懒加载）即返回 <c>false</c>；
+    /// 为 <c>false</c> 时跳过该校验，供先声明默认键、稍后实例化的场景使用。
     /// </param>
-    /// <returns>写入成功返回 <c>true</c>；appKey 非法、或 <paramref name="requireRegistered"/> 为真但未注册时返回 <c>false</c>。</returns>
-    /// <remarks>
-    /// 写入以 <c>Volatile.Write</c> 完成（与既有读写口径一致），
-    /// 读-改-写序列请在 <c>_defaultKeyLock</c> 内完成（见 <see cref="RemoveApp"/> / <see cref="GetDefaultApp"/>）。
-    /// </remarks>
+    /// <returns>写入成功返回 <c>true</c>；appKey 非法或校验未通过返回 <c>false</c>。</returns>
+    /// <remarks>读-改-写序列须由调用方在默认键锁内完成。</remarks>
     protected virtual bool TrySetDefaultAppKeyCore(string appKey, bool requireRegistered = true)
     {
         if (string.IsNullOrWhiteSpace(appKey))
@@ -144,15 +127,10 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// 默认应用键发生实际变化时发布 <see cref="ConfigurationChanged"/>（<c>Updated</c> + <see cref="AppConfigurationChangedEventArgs.IsDefaultAppChanged"/>）。
+    /// 默认应用键实际变化时发布配置变更事件。
     /// </summary>
     /// <param name="appKey">新的默认应用键。</param>
-    /// <remarks>
-    /// <b>AM2-11</b>：默认应用切换此前完全不可观测。事件<b>不</b>在 <see cref="TrySetDefaultAppKeyCore"/> 内发布 ——
-    /// 那会让 <see cref="RegisterApp"/>（<c>isDefault: true</c>）与 <see cref="RegisterLazy"/> 各自多发一条
-    /// "默认应用已变更"事件，且发布时机早于这两条路径的索引重建（订阅方会看到不一致视图）。
-    /// 因此统一在"公开入口"补发。
-    /// </remarks>
+    /// <remarks>只在公开入口发布一次，且在注册与更新的索引重建完成后发布。</remarks>
     private void RaiseDefaultAppChanged(string appKey)
         => OnConfigurationChanged(new AppConfigurationChangedEventArgs(
             appKey, AppConfigurationChangeType.Updated, isDefaultAppChanged: true));

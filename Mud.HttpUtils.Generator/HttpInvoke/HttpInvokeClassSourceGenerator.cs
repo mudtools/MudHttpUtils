@@ -91,19 +91,12 @@ internal class HttpInvokeClassSourceGenerator : HttpInvokeBaseSourceGenerator
     }
 
     /// <summary>
-    /// 构造「接口符号解析失败」的 HTTPCLIENT038 诊断（internal 供单测直验）。
+    /// 构造接口符号解析失败的 HTTPCLIENT038 诊断。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// P2-5：触发分支（<c>model.Symbol is not INamedTypeSymbol</c>）在标准 FAWM 管线下不可达——
-    /// <c>ForAttributeWithMetadataName</c> 在 transform 前要求声明符号非 null（null 声明被直接
-    /// 跳过，不产出 <c>InterfaceModel</c>），且驱动级实测缺接口名/缺右括号等畸形声明均得到
-    /// Roslyn 合成的错误符号。保留该 fail-closed 契约：分支一旦触发（管线演化或模型被外部
-    /// 构造），绝不静默丢失实现类。
-    /// </para>
-    /// <para>
-    /// 因 <c>GeneratorAttributeSyntaxContext</c> 为密封类、<c>SourceProductionContext</c> 不可
-    /// 外部构造，驱动级测试无法注入 null-Symbol 输入；故以纯函数形态供单测直接断言。
+    /// 标准管线下不可达，保留 fail-closed 契约：分支一旦触发绝不静默丢失实现类。
+    /// 纯函数形态便于单元测试直接断言。
     /// </para>
     /// </remarks>
     internal static Diagnostic InterfaceSymbolUnresolvedDiagnostic(InterfaceDeclarationSyntax interfaceDecl)

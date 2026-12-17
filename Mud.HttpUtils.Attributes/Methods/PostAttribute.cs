@@ -9,21 +9,14 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记方法为 HTTP POST 请求。
+/// 标注方法为 HTTP POST 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 POST 请求的 API 方法。POST 请求通常用于创建资源或提交数据，可以包含请求体。
-/// </para>
+/// POST 用于创建资源或提交数据，可携带请求体。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Post("/api/users")]
 /// Task&lt;User&gt; CreateUserAsync([Body] User user);
-/// 
-/// [Post("/api/login")]
-/// Task&lt;LoginResult&gt; LoginAsync([Body] LoginRequest request);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class PostAttribute : HttpMethodAttribute

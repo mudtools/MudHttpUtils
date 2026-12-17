@@ -80,26 +80,31 @@ public class MudHttpOpenTelemetryOptions
     public string DeploymentEnvironment { get; set; } = "production";
 
     /// <summary>
-    /// 采样比率（0.0~1.0），默认 <c>1.0</c>（全采样，向后兼容）。
-    /// 生产环境建议 0.1~0.3。使用 <c>ParentBasedSampler(TraceIdRatioBasedSampler)</c> 策略。
+    /// 采样比率，默认 <c>1.0</c>。
     /// </summary>
+    /// <remarks>
+    /// 取值 0.0~1.0，生产环境建议 0.1~0.3；采用父级采样与按比例采样的组合策略。
+    /// </remarks>
     public double SamplingRatio { get; set; } = 1.0;
 
     /// <summary>
-    /// OTLP 每批导出最大条目数。设为 <c>null</c> 使用 SDK 默认值（512）。仅当 <c>>0</c> 时生效。
-    /// 映射到 <c>BatchExportProcessorOptions&lt;T&gt;.MaxExportBatchSize</c>。
+    /// OTLP 每批导出最大条目数。默认取 SDK 值。
     /// </summary>
+    /// <remarks>
+    /// 为 <c>null</c> 或不大于 0 时使用 SDK 默认值。
+    /// </remarks>
     public int? ExportBatchSize { get; set; }
 
     /// <summary>
-    /// OTLP 批量导出间隔（毫秒）。设为 <c>null</c> 使用 SDK 默认值（5000ms）。仅当 <c>>0</c> 时生效。
-    /// 映射到 <c>BatchExportProcessorOptions&lt;T&gt;.ScheduledDelayMilliseconds</c>。
+    /// OTLP 批量导出间隔（毫秒）。默认取 SDK 值。
     /// </summary>
+    /// <remarks>
+    /// 为 <c>null</c> 或不大于 0 时使用 SDK 默认值。
+    /// </remarks>
     public int? ExportIntervalMilliseconds { get; set; }
 
     /// <summary>
-    /// 自定义 OTLP Headers（如认证头 <c>Authorization: Bearer &lt;token&gt;</c>、<c>X-API-Key</c>）。
-    /// 为 <c>null</c> 或空则不设置额外头。
+    /// 自定义 OTLP 请求头（如认证头）。为 <c>null</c> 或空则不设置额外头。
     /// </summary>
     public IDictionary<string, string>? OtlpHeaders { get; set; }
 

@@ -10,33 +10,10 @@ using System.Reflection;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// HTTP 内容序列化器抽象。允许运行时切换序列化实现（System.Text.Json / Newtonsoft.Json / XML）。
+/// 定义 HTTP 请求体与响应体的序列化入口。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此接口是 Mud.HttpUtils 序列化的统一入口。所有 JSON 序列化/反序列化操作
-/// （请求体序列化、响应反序列化、NDJSON 流式解析、加密内容序列化等）
-/// 都通过此抽象层进行，不再直接调用 <c>JsonSerializer</c>。
-/// </para>
-/// <para>
-/// 默认实现 <c>SystemTextJsonContentSerializer</c> 行为等价于直接调用 <c>JsonSerializer</c>，
-/// 保证向后兼容。消费方可注入自定义实现以切换序列化引擎。
-/// </para>
-/// <para>
-/// <b>Native AOT 注意</b>：<see cref="GetFieldNameForProperty"/> 方法接收 <see cref="PropertyInfo"/>，
-/// 在 AOT 下需反射读取属性特性。建议 AOT 路径中由源生成器在编译期提供字段名映射，绕过此方法。
-/// </para>
-/// <para>
-/// <b>Native AOT 契约</b>：AOT 场景下，传入/注入的 options 必须携带源生成 <c>IJsonTypeInfoResolver</c>
-/// （由 <c>JsonSerializerContext</c> 提供）。推荐使用 <c>HttpContentSerializerFactory.CreateDefault</c>、
-/// <c>AddMudHttpContentSerializer(context)</c> 或 <c>AddMudHttpClientJsonContext(context)</c> 注入源生成上下文，
-/// 并确保参与序列化的每个类型都被该上下文覆盖。
-/// </para>
-/// <para>
-/// <see cref="Serialize(object?, Type, object?)"/> 使用运行时类型分派，是<b>显式的非 AOT 路径</b>
-/// （已标注 <c>[RequiresUnreferencedCode]</c> / <c>[RequiresDynamicCode]</c>）。
-/// 需要显式 <c>JsonTypeInfo&lt;T&gt;</c> 的 AOT 快车道请使用 <c>IAotJsonContentSerializer</c>（定义于 Client 程序集）。
-/// </para>
+/// 请求序列化、响应反序列化、流式解析均经此接口，实现方须线程安全。AOT 场景要求传入的 options 携带源生成类型解析器；按运行时类型分派的重载不适用于 AOT，需改用泛型重载或 <c>IAotJsonContentSerializer</c>。
 /// </remarks>
 public interface IHttpContentSerializer
 {
@@ -76,7 +53,7 @@ public interface IHttpContentSerializer
     /// <param name="options">序列化选项。可为 null，使用默认选项。</param>
     /// <returns>JSON 字符串。</returns>
     /// <remarks>
-    /// <b>非 AOT 路径</b>：使用运行时 <see cref="System.Type"/> 分派，AOT 下需要动态元数据生成。
+    /// 非 AOT 路径：使用运行时 <see cref="System.Type"/> 分派，AOT 下需要动态元数据生成。
     /// AOT 场景请改用 <c>IAotJsonContentSerializer</c> 的 <c>JsonTypeInfo&lt;T&gt;</c> 重载，
     /// 或使用泛型重载 <see cref="Serialize{T}(T, object?)"/> 并确保 <paramref name="type"/> 已被
     /// 源生成 <c>JsonSerializerContext</c> 覆盖。
@@ -104,7 +81,7 @@ public interface IHttpContentSerializer
     /// <param name="propertyInfo">属性信息。</param>
     /// <returns>序列化字段名；如果无法确定则返回 null。</returns>
     /// <remarks>
-    /// <b>Native AOT 注意</b>：此方法接收 <see cref="PropertyInfo"/>，在 AOT 下需反射读取属性特性
+    /// Native AOT 注意：此方法接收 <see cref="PropertyInfo"/>，在 AOT 下需反射读取属性特性
     /// （如 <c>JsonPropertyNameAttribute</c>）。建议 AOT 路径中由源生成器在编译期提供字段名映射，绕过此方法。
     /// </remarks>
 #if NET6_0_OR_GREATER

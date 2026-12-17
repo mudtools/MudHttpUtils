@@ -36,22 +36,14 @@ public static class UrlValidator
     // 用 http:// 承载令牌（Header/Query/Cookie 任一注入模式）也会被放行，令牌明文上网。
     private static volatile bool _allowInsecureWhitelistedDomains;
 
-    /// <summary>
-    /// MT-10：配置「白名单域名是否允许非 HTTPS 访问」（逃生门）。internal：由
-    /// <see cref="MudHttpClientApplicationOptions.AllowInsecureWhitelistedDomains"/> 经
-    /// <c>AllowedDomainsReloader</c> 重放写入。
-    /// </summary>
+    /// <summary>设置白名单域名是否允许非 HTTPS 访问。</summary>
     internal static void SetAllowInsecureWhitelistedDomains(bool allow)
     => _allowInsecureWhitelistedDomains = allow;
 
-    /// <summary>
-    /// 白名单命中后的传输安全校验。回环地址豁免（保留本地开发），
-    /// 除非显式开启 <see cref="MudHttpClientApplicationOptions.AllowInsecureWhitelistedDomains"/>。
-    /// </summary>
+    /// <summary>校验白名单命中的域名是否使用安全传输。</summary>
     /// <remarks>
-    /// <b>M6-HC-08</b>：本同步重载在需要判定回环（主机名非 IP、且协议为 HTTP）时会走
-    /// <see cref="IsLoopbackAddress"/> → <see cref="ResolveWithCache"/> 的 <b>sync-over-async DNS 解析</b>，
-    /// 可能阻塞线程。<b>请求主链路请用 <see cref="EnsureWhitelistedHostIsSecureAsync"/>。</b>
+    /// 回环地址豁免；非 HTTPS 且未开启 <see cref="MudHttpClientApplicationOptions.AllowInsecureWhitelistedDomains"/> 时抛
+    /// <see cref="InvalidOperationException"/>。回环判定可能同步解析 DNS，请求主链路请改用异步重载。
     /// </remarks>
     private static void EnsureWhitelistedHostIsSecure(Uri uri, string host)
     {
@@ -70,11 +62,8 @@ public static class UrlValidator
         "MudHttpClients:AllowInsecureWhitelistedDomains=true。");
     }
 
-    /// <summary>
-    /// 白名单命中后传输安全校验的异步版 —— 回环判定经
-    /// <see cref="IsLoopbackAddressAsync"/> 走异步 DNS，消除发送路径的 sync-over-async 阻塞。
-    /// </summary>
-    /// <remarks>语义与同步版 <see cref="EnsureWhitelistedHostIsSecure"/> 逐项一致。</remarks>
+    /// <summary>异步校验白名单命中的域名是否使用安全传输。</summary>
+    /// <remarks>语义与同步重载一致，回环判定走异步 DNS 解析。</remarks>
     private static async ValueTask EnsureWhitelistedHostIsSecureAsync(
     Uri uri, string host, CancellationToken cancellationToken)
     {
@@ -199,21 +188,11 @@ public static class UrlValidator
         ];
     }
 
-    /// <summary>
-    /// 配置允许的域名白名单（整体替换：配置桶置为 <paramref name="domains"/>，并清空运行期桶）。
-    /// 线程安全：整体构建新集合并原子替换，并发调用期间不存在"空集"瞬间。
-    /// </summary>
-    /// <param name="domains">允许的域名集合</param>
+    /// <summary>整体替换域名白名单。</summary>
+    /// <param name="domains">允许的域名集合。</param>
     /// <remarks>
-    /// <para>
-    /// <b>语义</b>：本公开 API 的既有契约是「调用后白名单<b>恰好</b>等于传入集合」，
-    /// 故同时清空运行期桶（<see cref="AddAllowedDomain"/> 所写的那一桶）。
-    /// </para>
-    /// <para>
-    /// <b>配置热更新请用 <see cref="SetConfigurationDomains"/></b>（仅替换配置桶）：
-    /// <c>AllowedDomainsReloader</c> 在每次 <c>IConfigurationRoot.Reload()</c> 时重放配置，
-    /// 若走本方法会把运行期新增域名一并抹掉。
-    /// </para>
+    /// 调用后白名单恰好等于 <paramref name="domains"/>，<see cref="AddAllowedDomain"/> 写入的域名同时清空。
+    /// 线程安全：构建新集合并原子替换，并发读取不会看到空集。配置热更新请用 <see cref="SetConfigurationDomains"/>。
     /// </remarks>
     public static void ConfigureAllowedDomains(IEnumerable<string> domains)
     {
@@ -230,23 +209,11 @@ public static class UrlValidator
         AllowedDomainAuditLog.Record(previous, next);
     }
 
-    /// <summary>
-    /// 仅替换「配置来源」白名单桶，<b>保留</b>运行期经 <see cref="AddAllowedDomain"/> 新增的域名。
-    /// </summary>
+    /// <summary>仅替换配置来源白名单。</summary>
     /// <param name="domains">配置来源允许的域名集合。</param>
     /// <remarks>
-    /// <para>
-    /// <b>CFG-34</b>：供配置热更新重放（<c>AllowedDomainsReloader</c>）使用。
-    /// 修复前重放调用 <see cref="ConfigureAllowedDomains"/>，会整体覆盖运行期增量 ——
-    /// 与 <c>MudHttpClientApplicationOptions</c> XML 文档承诺的「可在运行时用
-    /// <c>AddAllowedDomain</c>/<c>RemoveAllowedDomain</c> 动态修改白名单」相矛盾。
-    /// </para>
-    /// <para>
-    /// <b>不变量 I-13</b>：配置重放<b>不得</b>清除运行期写入的域名。
-    /// </para>
-    /// <para>
-    /// 线程安全与 <see cref="ConfigureAllowedDomains"/> 一致（复制后整体替换，无空窗）。
-    /// </para>
+    /// 供配置热更新重放使用：只写配置桶，不清除 <see cref="AddAllowedDomain"/> 写入的域名。
+    /// 线程安全语义与 <see cref="ConfigureAllowedDomains"/> 一致。
     /// </remarks>
     internal static void SetConfigurationDomains(IEnumerable<string> domains)
     {
@@ -267,20 +234,13 @@ public static class UrlValidator
         return set;
     }
 
-    /// <summary>
-    /// 验证 URL 是否安全（在白名单域名内且不包含私有 IP 地址）
-    /// </summary>
-    /// <param name="url">要验证的 URL</param>
-    /// <param name="allowCustomBaseUrls">是否允许自定义基础 URL（默认为 false）</param>
-    /// <exception cref="ArgumentNullException">URL 为空时抛出</exception>
-    /// <exception cref="ArgumentException">URL 格式无效时抛出</exception>
-    /// <exception cref="InvalidOperationException">当 URL 不在白名单或包含私有 IP 时抛出</exception>
-    /// <remarks>
-    /// <b>使用约定</b>：本同步重载在 <c>allowCustomBaseUrls = true</c> 时会做 <b>sync-over-async DNS 解析</b>
-    /// （<c>SemaphoreSlim.Wait()</c> + <c>Dns.GetHostAddressesAsync().GetAwaiter().GetResult()</c>），
-    /// 在高并发下存在<b>线程池饥饿</b>风险。<b>请勿在请求主链路调用</b> —— 库内发送路径已全部改用
-    /// <see cref="ValidateUrlAsync"/>（零 sync-over-async）。本重载仅为同步宿主/配置期校验保留。
-    /// </remarks>
+    /// <summary>同步校验 URL 是否可安全请求。</summary>
+    /// <param name="url">要校验的 URL。</param>
+    /// <param name="allowCustomBaseUrls">是否允许自定义基础 URL，默认 <c>false</c>。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="url"/> 为空时抛出。</exception>
+    /// <exception cref="ArgumentException">URL 格式无效时抛出。</exception>
+    /// <exception cref="InvalidOperationException">不在白名单、协议或端口不合规、命中私有 IP 或内网域名时抛出。</exception>
+    /// <remarks>非严格模式下判定私有 IP 会同步阻塞解析 DNS；请求主链路请改用 <see cref="ValidateUrlAsync"/>。</remarks>
     public static void ValidateUrl(string? url, bool allowCustomBaseUrls = false)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -347,12 +307,8 @@ public static class UrlValidator
         }
     }
 
-    /// <summary>
-    /// 异步版 URL 安全校验 —— DNS 解析走 await，消除 sync-over-async 线程阻塞。
-    /// </summary>
-    /// <remarks>
-    /// 与 <see cref="ValidateUrl"/> 逐项语义一致；<c>AllowCustomBaseUrls = false</c> 路径零 DNS 调用。
-    /// </remarks>
+    /// <summary>异步校验 URL 是否可安全请求。</summary>
+    /// <remarks>与 <see cref="ValidateUrl"/> 逐项语义一致；严格模式路径不解析 DNS。</remarks>
     public static async ValueTask ValidateUrlAsync(
     string? url, bool allowCustomBaseUrls = false, CancellationToken cancellationToken = default)
     {
@@ -530,11 +486,7 @@ public static class UrlValidator
         }
     }
 
-    /// M6-HC-01：IPv4 映射型 IPv6（::ffff:a.b.c.d）必须先归一为 IPv4 再判定。
-    // 否则恶意 DNS 返回映射 AAAA 记录时，::ffff:10.0.0.1 不命中 IPv4 网段
-    // （IPNetwork.Contains 按 AddressFamily 短路），且 IsLoopback(::ffff:127.0.0.1)=False，
-    // URL 层与连接期 DefaultIpAddressPolicy 两道 SSRF 防线同时被绕过。
-    // IsIPv4MappedToIPv6/MapToIPv4 在 netstandard2.0 可用，无 TFM 分叉。
+    // 判定前先把 IPv4 映射型 IPv6（::ffff:a.b.c.d）归一为 IPv4，否则映射地址会同时绕过网段与回环判定。
     internal static bool IsPrivateIpAddress(IPAddress ipAddress)
     {
         if (ipAddress.IsIPv4MappedToIPv6)
@@ -620,13 +572,10 @@ public static class UrlValidator
         return union.ToArray();
     }
 
-    /// <summary>
-    /// 添加自定义域名到白名单（运行时扩展）。线程安全（复制快照后整体替换）。
-    /// </summary>
+    /// <summary>向白名单添加域名。</summary>
     /// <remarks>
-    /// <b>CFG-34</b>：本方法只写「运行期桶」，因此配置热更新重放（<see cref="SetConfigurationDomains"/>）
-    /// 不会清除此处新增的域名（不变量 I-13）。
-    /// 如需让新增域名参与「整体替换」语义，请改用 <see cref="ConfigureAllowedDomains"/>。
+    /// 只写运行期桶，配置热更新重放不会清除此处添加的域名；线程安全（复制后整体替换）。
+    /// 若需要参与整体替换语义，请用 <see cref="ConfigureAllowedDomains"/>。
     /// </remarks>
     public static void AddAllowedDomain(string domain)
     {
@@ -639,12 +588,10 @@ public static class UrlValidator
         Volatile.Write(ref _runtimeDomains, newSet);
     }
 
-    /// <summary>
-    /// 从白名单中移除域名。线程安全（复制快照后整体替换）。
-    /// </summary>
+    /// <summary>从白名单移除域名。</summary>
     /// <remarks>
-    /// <b>CFG-34</b>：运行期桶的移除是<b>永久</b>的；配置桶的移除会在下一次配置热更新重放时被配置值重新覆盖
-    /// （配置是来源真相）。如需彻底清空，请调用 <see cref="ConfigureAllowedDomains"/>。
+    /// 运行期桶的移除永久生效；配置桶的移除会被下一次配置热更新重放覆盖。
+    /// 线程安全（复制后整体替换）；需要彻底清空请用 <see cref="ConfigureAllowedDomains"/>。
     /// </remarks>
     public static void RemoveAllowedDomain(string domain)
     {

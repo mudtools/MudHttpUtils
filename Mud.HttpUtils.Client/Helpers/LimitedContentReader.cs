@@ -9,18 +9,10 @@ using System.Text;
 
 namespace Mud.HttpUtils.Helpers;
 
-/// <summary>
-/// 限量读取工具：在 <b>读取阶段</b> 施加上限，而不是读入内存后再截断。
-/// </summary>
+/// <summary>提供读取阶段即限量的内容读取工具。</summary>
 /// <remarks>
-/// 供 <c>EnhancedHttpClient</c>（错误响应体）与 <c>DefaultHttpRequestExecutor</c>（错误响应体）
-/// 两条执行路径共用，确保 <c>MaxExceptionContentLength</c> 语义一致：
-/// <list type="bullet">
-/// <item><c>maxChars &lt;= 0</c> 表示不限制；</item>
-/// <item>按 <b>字符</b> 读取（多字节字符不会被切断），并自动剥离 BOM；</item>
-/// <item>无论响应是否携带 <c>Content-Length</c>（chunked 场景），都不会读取超过上限的字符；</item>
-/// <item>截断时在末尾追加 <c>...[已截断]</c> 标记。</item>
-/// </list>
+/// 上限为 <c>0</c> 或负数表示不限制；按字符读取以避免切断多字节字符，并自动剥离 BOM；
+/// 无论响应是否带 Content-Length 都不会超限；截断时末尾追加标记。
 /// </remarks>
 internal static class LimitedContentReader
 {
@@ -64,7 +56,7 @@ internal static class LimitedContentReader
             return (full ?? string.Empty, false);
         }
 
-        // 限量：按字符读取，+ BOM 探测（顺带解决 BOM 隐患，见 #29）
+        // 限量：按字符读取，并探测 BOM。
         using var reader = new StreamReader(
         stream,
         Encoding.UTF8,
@@ -121,16 +113,11 @@ internal static class LimitedContentReader
 #endif
     }
 
-    /// <summary>
-    /// 对已读入内存的诊断字符串执行字符级截断（M4-H-1），与 <see cref="ReadLimitedStringAsync"/> 保持同一限量口径。
-    /// </summary>
+    /// <summary>对已读入内存的诊断字符串做字符级截断。</summary>
     /// <param name="content">已读入内存的原始字符串。</param>
     /// <param name="maxChars">最大字符数；<c>0</c> 或负数表示不限制（原样返回）。</param>
     /// <returns>未超限时原样返回；超限时截取前 <paramref name="maxChars"/> 字符并追加 <c>...[已截断]</c> 标记。</returns>
-    /// <remarks>
-    /// 供反序列化失败路径使用：此时完整成功响应体已读入内存，无法再在读取阶段限量，
-    /// 故在此对已就绪字符串做字符级截断，避免超大/含 PII 的成功响应体未经脱敏进入异常传播链。
-    /// </remarks>
+    /// <remarks>供反序列化失败路径使用：此时成功响应体已读入内存，无法再在读取阶段限量。</remarks>
     public static string TruncateForDiagnostics(string content, int maxChars)
     {
         if (maxChars <= 0 || string.IsNullOrEmpty(content) || content.Length <= maxChars)

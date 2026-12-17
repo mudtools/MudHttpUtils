@@ -113,7 +113,7 @@ internal sealed class EnhancedHttpClientFactoryChangeNotifier : IDisposable
     /// <summary>per-client 配置的轻量指纹（仅覆盖"可在创建期生效"的字段）。</summary>
     /// <remarks>
     /// G5 语义边界：<c>BaseAddress</c> / <c>TimeoutSeconds</c> / <c>DefaultHeaders</c>
-    /// 在<b>注册期</b>固化于命名 HttpClient（<c>IHttpClientFactory</c> 语义），仅失效缓存<b>不能</b>使其变更生效
+    /// 在注册期固化于命名 HttpClient（<c>IHttpClientFactory</c> 语义），仅失效缓存不能使其变更生效
     /// （需由宿主重建命名客户端或经 <c>WithBaseAddress</c> 派生）。此处纳入指纹只是为了在它们变化时
     /// 也触发一次失效，不留"改了却毫无动作"的静默面。
     /// </remarks>
@@ -153,7 +153,7 @@ internal sealed class EnhancedHttpClientFactoryChangeNotifier : IDisposable
         }
 
         /// <summary>
-        /// 相对下一份指纹，返回发生变化的<b>注册期固化项</b>名称列表（无变化返回 null）。
+        /// 相对下一份指纹，返回发生变化的注册期固化项名称列表（无变化返回 null）。
         /// 这三项（BaseAddress / TimeoutSeconds / DefaultHeaders）固化于命名 HttpClient，
         /// 仅失效缓存不能使其变更生效 —— 调用方据此给出生效方式提示。
         /// </summary>

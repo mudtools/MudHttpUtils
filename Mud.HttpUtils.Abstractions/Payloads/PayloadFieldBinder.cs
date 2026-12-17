@@ -10,20 +10,14 @@
 namespace Mud.HttpUtils.Payloads;
 
 /// <summary>
-/// 单字段绑定委托：把一个源节点投影到目标属性。
+/// 单字段绑定委托，把一个源节点投影到目标属性。
 /// </summary>
 /// <typeparam name="T">目标载荷类型。</typeparam>
-/// <param name="target">目标实例（非 <see langword="null"/>）。</param>
-/// <param name="node">源节点；<see langword="null"/> 表示该元素缺失，委托必须写入「缺失/默认值」而<b>不得</b>抛异常。</param>
+/// <param name="target">目标实例。</param>
+/// <param name="node">源节点；<c>null</c> 表示元素缺失，委托须写入默认值而不得抛异常。</param>
 /// <remarks>
-/// <para>
-/// <b>无状态约束</b>：委托所属的映射表是<b>可被多线程共享的静态单例</b>，
-/// 因此委托<b>不得</b>捕获任何可变请求态（当前应用模式 / 租户 / 用户 / 请求对象 / <c>CancellationToken</c>）。
-/// 确需上下文时，应在消费方的读取器 / 处理器层按上下文选择契约，而不是把上下文闭包进委托。
-/// </para>
-/// <para>
-/// 生成器产出的委托恒为无捕获 lambda（只引用形参与转换器静态方法），故生成链天然满足本约束；
-/// 手写链建议使用 <c>static</c> lambda（C# 9+）让编译器强制该约束。
-/// </para>
+/// 映射表为可共享的静态单例，委托不得捕获可变请求态（应用模式、租户、用户、请求对象、取消令牌）。
+/// 生成器产出的委托均为无捕获 lambda；手写实现建议使用 static lambda 让编译器强制该约束。
+/// 需要上下文时应在消费方的读取器或处理器层按上下文选择契约。
 /// </remarks>
 public delegate void PayloadFieldBinder<in T>(T target, PayloadNode? node) where T : class;

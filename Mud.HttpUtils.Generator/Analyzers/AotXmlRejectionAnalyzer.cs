@@ -13,40 +13,15 @@ using Microsoft.CodeAnalysis;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// AOT007 诊断分析器：检测 AOT 相关上下文下使用 XML 序列化的 [HttpClientApi] 接口方法。
+/// 报告 AOT 上下文中使用 XML 序列化的接口方法。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>XmlSerializer</c> 构造函数在 .NET 7+ Native AOT 下需要动态代码生成，
-/// 会在类首次访问时抛 <see cref="System.PlatformNotSupportedException"/>。本分析器在编译期
-/// 将该运行时崩溃前移为 AOT007 诊断，使消费方在编译阶段即可发现问题。
+/// 诊断 AOT007 把 Native AOT 下 XmlSerializer 的运行时崩溃前移为编译期诊断。是否运行与级别由调用方传入：
+/// 确认 Native AOT 为 Error，仅 IsAotCompatible 的模糊态为 Warning。
 /// </para>
 /// <para>
-/// <b>仅</b>在 AOT 相关上下文下报告（<c>IsAotCompatible=true</c> 的模糊态，或
-/// <c>PublishAot=true</c>/<c>MudAotRuntimeMode=aot</c> 的确认态）；
-/// 「是否运行」由调用方（<see cref="AotXmlRejectionDiagnosticAnalyzer"/>，或单元测试）读取配置后以
-/// <c>isAotContext</c> 参数传入，从而将「配置读取」与「分析」解耦，便于直接调用测试。
-/// </para>
-/// <para>
-/// [F10 修复 / F11 修正] 诊断级别由调用方参数化：<c>descriptor</c> 由调用方按
-/// <see cref="AotModeResolver"/> 决定（Error：确认 Native AOT；Warning：仅 IsAotCompatible 的模糊态）。
-/// F11 修正前的实现只在确认 AOT 时运行分析，导致 Warning 分支不可达（见
-/// <see cref="AotXmlRejectionDiagnosticAnalyzer"/> 的类型注释）。
-/// </para>
-/// <para>
-/// <b>诊断定位契约</b>：当 XML 判定来源于 <c>[SerializationMethod(Xml)]</c> 特性时，诊断定位到该
-/// <b>特性</b>；当 XML 来源为响应/Body 的 content-type（无特性）时，定位到<b>方法</b>。
-/// CodeFix 依据语法位置自适应两种定位（特性级→替换 Xml 为 Json；方法级→补写特性）。
-/// </para>
-/// <para>
-/// XML 使用判定复用 <see cref="MethodAnalysisResult"/> 真实字段（<c>SerializationMethod</c>、
-/// <c>ResponseContentType</c>、<c>GetEffectiveContentType()</c>）+ <see cref="ContentTypeHelper.IsXmlContentType"/>，
-/// 与 <c>RequestBuilder</c>/<c>MethodGenerator</c>/<c>InterfaceImplementationGenerator</c> 的 XML 判定逻辑一致。
-/// </para>
-/// <para>
-/// [P1-2] 每个方法在进入全量 <see cref="MethodAnalyzer.AnalyzeMethod"/> 前先经
-/// <see cref="MayUseXml"/> 做<b>特性语法级</b>预门控（纯语法，不解析语义），
-/// 使「仅启用 AOT 分析器但完全不用 XML」的库项目不再为每个方法付出全量分析成本。
+/// 定位契约：XML 判定来自 [SerializationMethod(Xml)] 时定位到该特性，来自 content-type 时定位到方法。
 /// </para>
 /// </remarks>
 internal static class AotXmlRejectionAnalyzer
@@ -55,21 +30,13 @@ internal static class AotXmlRejectionAnalyzer
     private const string SerializationMethodAttributeFullName = "Mud.HttpUtils.Attributes.SerializationMethodAttribute";
 
     /// <summary>
-    /// 分析编译单元中所有 [HttpClientApi] 接口方法，在 AOT 相关上下文下对使用 XML 序列化的方法返回 AOT007。
+    /// 返回编译单元内 AOT 上下文下的 AOT007 诊断。
     /// </summary>
     /// <param name="compilation">编译单元。</param>
-    /// <param name="isAotContext">
-    /// 是否处于 <b>AOT 相关上下文</b>（确认 Native AOT，或仅启用 AOT 分析器的模糊态）。
-    /// 由调用方从 <c>AnalyzerConfigOptions</c> 读取后传入；<c>false</c> 时直接返回空集。
-    /// </param>
+    /// <param name="isAotContext">是否处于 AOT 相关上下文；false 时返回空集。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <param name="descriptor">诊断描述符（F10/F11：由调用方按 <see cref="AotModeResolver"/> 三态决定 Error/Warning）。</param>
+    /// <param name="descriptor">诊断描述符；为 null 时使用默认的 AOT007 描述符。</param>
     /// <returns>诊断集合；无 AOT 信号时为空。</returns>
-    /// <remarks>
-    /// [F11 修复] 参数语义由「是否 AOT 运行期」放宽为「是否处于 AOT 相关上下文」：
-    /// 模糊态（仅 <c>IsAotCompatible=true</c>）也要执行分析，否则 Warning 分级恒不可达。
-    /// 级别差异完全由 <paramref name="descriptor"/> 承载（Error/Warning 共用 AOT007 ID）。
-    /// </remarks>
     public static ImmutableArray<Diagnostic> Analyze(
         Compilation compilation,
         bool isAotContext,
@@ -253,31 +220,19 @@ internal static class AotXmlRejectionAnalyzer
     }
 
     /// <summary>
-    /// [P1-2] 语法级 XML 预门控：仅当该方法<b>可能</b>使用 XML 时才调用重型
-    /// <see cref="MethodAnalyzer.AnalyzeMethod"/>（后者会解析 URL、参数、返回值等全部语义信息）。
+    /// 语法级预门控：判定该方法是否可能使用 XML。
     /// </summary>
     /// <param name="method">待判定的方法符号。</param>
     /// <param name="interfaceDecl">方法所属接口的语法声明（接口级特性对全部方法生效）。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>可能存在 XML 信号时返回 <c>true</c>（放行到全量分析）。</returns>
+    /// <returns>可能存在 XML 信号时返回 true，放行到全量分析。</returns>
     /// <remarks>
     /// <para>
-    /// <b>为什么不是「全语法树文本」预筛</b>：初版按 P1-2 方案做 O(全语法树文本) 匹配，
-    /// 但本仓库的生成器会为<b>每个</b>方法发射 <c>ResponseContentType = "..."</c>
-    /// （见 <c>MethodGenerator.WriteResponseDescriptorCode</c>），生成树必然命中该 token，
-    /// 使预门控在真实构建中<b>恒为放行</b>——不仅零收益，还平白多出一次全仓文本扫描。
-    /// 故改为只扫描 <c>[HttpClientApi]</c> 接口自身的特性语法（体量极小）。
+    /// 只扫描特性语法（接口声明、方法声明、参数声明），不扫全语法树文本：生成代码含 ResponseContentType
+    /// 字面量，全树文本匹配会恒为放行。判定为超集近似，命中后可能仍判为非 XML。
     /// </para>
     /// <para>
-    /// <b>零漏报口径</b>：XML 判定的三个信号源全部来自特性语法，逐一对应到本方法的扫描范围：
-    /// <list type="number">
-    /// <item><c>[SerializationMethod(...)]</c>（方法级 / 接口级）→ 命中「SerializationMethod」token；</item>
-    /// <item>HTTP 方法特性的 <c>ResponseContentType</c> 命名参数 → 含「ContentType」token；</item>
-    /// <item>HTTP 方法特性 / <c>[Body]</c> 的 <c>ContentType</c>（含 <c>[Body("application/xml")]</c> 位置参数）
-    /// → 命中「xml」token（大小写不敏感）或「ContentType」token。</item>
-    /// </list>
-    /// 判定为超集近似：命中即进入全量分析（可能最终判定非 XML，仅多付一次分析成本）。
-    /// <b>新增 XML 信号源时必须同步扩展 <see cref="AttributeMaySignalXml"/></b>，否则 AOT007 会静默漏报。
+    /// XML 信号源来自特性语法，新增信号源时必须同步扩展 <see cref="AttributeMaySignalXml"/>，否则 AOT007 漏报。
     /// </para>
     /// </remarks>
     private static bool MayUseXml(
@@ -337,8 +292,9 @@ internal static class AotXmlRejectionAnalyzer
     }
 
     /// <summary>
-    /// [GEN-20][§8.7] 定位 [Get]/[Post] 等 HTTP 方法特性在源码中的位置（用于诊断定位优先于整个方法）。
+    /// 取 HTTP 方法特性在源码中的位置。
     /// </summary>
+    /// <returns>特性位置；无 HTTP 方法特性时为 null。</returns>
     private static Location? GetHttpMethodAttributeSyntaxLocation(IMethodSymbol method, CancellationToken cancellationToken)
     {
         var httpAttr = MethodAnalyzer.FindHttpMethodAttributeFromAttributes(method.GetAttributes());

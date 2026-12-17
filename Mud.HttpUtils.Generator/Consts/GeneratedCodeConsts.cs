@@ -31,7 +31,7 @@ internal sealed class GeneratedCodeConsts
         }
     }
 
-    /// <summary>生成器自身版本号（用于增量 salt，见 E-3）。</summary>
+    /// <summary>生成器自身版本号（用于增量 salt）。</summary>
     internal static string GeneratorVersion => s_cachedVersion.Value;
 
     /// <summary>

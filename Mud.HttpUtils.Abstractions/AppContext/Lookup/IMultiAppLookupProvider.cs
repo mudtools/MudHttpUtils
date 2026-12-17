@@ -8,36 +8,17 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// U-5：以<b>外部标识</b>反查<b>多个</b>应用标识（appKey）的可选查询契约 ——
-/// 同一外部标识（如企业微信 SuiteId）可能注册在多个应用，回调场景需要<b>多命中枚举 + 歧义上抛</b>。
+/// 以外部标识反查多个应用标识的可选契约。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>与 <see cref="IAppLookupProvider"/> 的关系（评审修订）</b>：的
-/// <see cref="IAppLookupProvider.TryResolveAppKey"/> 是单结果 fail-closed 语义（歧义即失败）；
-/// 本契约是<b>独立可选接口</b>（非默认接口方法 —— Abstractions 含 <c>netstandard2.0</c> TFM，
-/// DIM 在 ns2.0 资产上对消费方是运行时 <c>MissingMethodException</c>）。
-/// <b>接入方式</b>：经 <see cref="DefaultAppManager{TAppContext}"/> 既有构造面注入的提供者须<b>同时实现</b>
-/// <see cref="IAppLookupProvider"/>（单结果面，维持既有回调路由）与本接口（多命中面，承接
-/// 「全部处理并记录歧义」场景）——管理器检测到多命中面即优先走多命中路径。
-/// </para>
-/// <para>
-/// <b>语义约定</b>：
-/// <list type="bullet">
-/// <item><description>返回<b>全部</b>匹配的 appKey（含懒加载未实例化条目——按 C-6「枚举不触发实例化」同口径）；
-/// 幂等键去重、序数比较；零命中返回空集（<b>不返回 null</b>）。</description></item>
-/// <item><description>多命中即歧义的显式表达：同一外部标识指向多个 appKey 时<b>全部返回</b>（由调用方记录歧义并全部处理），
-/// 而非 fail-closed。</description></item>
-/// <item><description>纯反查：<b>不做</b>上下文物化副作用、<b>不做</b>授权判定（与 边界逐字继承）。</description></item>
-/// <item><description>实现<b>不得抛出异常</b>：输入非法/未命中/内部失败一律返回空集（miss 语义，
-/// 与 <see cref="ITokenStoreCodec.Decode"/> 契约同风格）。</description></item>
-/// </list>
-/// </para>
+/// 同一外部标识可能注册在多个应用，本契约返回全部命中，而 <see cref="IAppLookupProvider"/> 保持单结果语义。
+/// 经 <see cref="DefaultAppManager{TAppContext}"/> 注入时须同时实现两个接口，管理器检测到本接口即优先走多命中路径。
+/// 纯反查、无副作用与授权判定；不得抛异常，输入非法、未命中或内部失败一律返回空集。
 /// </remarks>
 public interface IMultiAppLookupProvider
 {
     /// <summary>以一组外部标识反查全部匹配的应用标识。</summary>
-    /// <param name="externalIds">外部标识集合（如 <c>{"SuiteId": "ww123..."}</c>）；null/空集合视为非法输入（返回空集）。</param>
-    /// <returns>全部匹配的 appKey（去重、序数）；零命中或输入非法返回空集。</returns>
+    /// <param name="externalIds">外部标识集合；<c>null</c> 或空集合视为非法输入，返回空集。</param>
+    /// <returns>去重后的全部匹配 appKey；零命中或输入非法返回空集，不为 <c>null</c>。</returns>
     IEnumerable<string> ResolveAllAppKeys(IReadOnlyDictionary<string, string> externalIds);
 }

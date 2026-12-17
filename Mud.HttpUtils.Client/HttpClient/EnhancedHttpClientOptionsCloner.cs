@@ -7,22 +7,10 @@
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// <see cref="EnhancedHttpClientOptions"/> 的浅拷贝工具。
-/// </summary>
+/// <summary>浅拷贝 <see cref="EnhancedHttpClientOptions"/>。</summary>
 /// <remarks>
-/// <para>
-/// CFG-01：DI 路径（<c>CreateEnhancedClient</c>）以 <see cref="Microsoft.Extensions.Options.IOptions{T}"/>
-/// 中已注册的编程式配置为基线构造「每客户端独立实例」，
-/// 避免就地修改共享的 <c>IOptions&lt;T&gt;.Value</c> 单例（多客户端串味）。
-/// </para>
-/// <para>
-/// 仅拷贝「运行时消费属性」；接口/委托类属性（<c>Logger</c> / <c>RequestInterceptors</c> /
-/// <c>ResponseInterceptors</c> / <c>SensitiveDataMasker</c>）由 DI 解析后覆盖，此处不拷贝。
-/// </para>
-/// <para>
-/// <b>维护约束</b>：<see cref="EnhancedHttpClientOptions"/> 新增可写属性时，
-/// 必须同步更新本方法，否则 <c>EnhancedHttpClientOptionsCloner_CoversAllWritableProperties</c> 测试将失败。</para>
+/// DI 路径以已注册的编程式配置为基线构造每客户端独立实例，避免修改共享的
+/// <see cref="Microsoft.Extensions.Options.IOptions{T}"/> 单例；接口与委托类属性由 DI 解析后覆盖，此处不拷贝。
 /// </remarks>
 internal static class EnhancedHttpClientOptionsCloner
 {

@@ -84,15 +84,23 @@ internal class MethodAnalysisResult
     public List<InterfaceHeaderAttributeInfo> InterfaceHeaderAttributes { get; set; } = [];
 
     /// <summary>
-    /// 方法级固定Header特性列表（从方法上的 [Header] 特性获取，GEN-03）。
-    /// Replace 为 true 的方法级头可覆盖接口级同名头。
+    /// 方法级固定 Header 特性列表。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 取自方法上的 Header 特性；Replace 为 true 的项可覆盖接口级同名头。
+    /// </para>
+    /// </remarks>
     public List<InterfaceHeaderAttributeInfo> MethodHeaderAttributes { get; set; } = [];
 
     /// <summary>
-    /// 方法级固定Query参数列表（从方法上的 [Query] 特性获取，GEN-03）。
-    /// 仅支持常量值（QueryAttribute(name, value) 或 Name+Value）。
+    /// 方法级固定 Query 参数列表。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 取自方法上的 Query 特性，仅支持常量值。
+    /// </para>
+    /// </remarks>
     public List<InterfaceQueryParameterInfo> MethodQueryParameters { get; set; } = [];
 
     /// <summary>
@@ -169,27 +177,25 @@ internal class MethodAnalysisResult
     public string? MethodTokenInjectionMode { get; set; }
 
     /// <summary>
-    /// 是否<b>显式声明</b>了令牌注入模式（方法级或接口级任一非空）。
+    /// 是否显式声明了令牌注入模式。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>不可用 <see cref="EffectiveTokenInjectionMode"/> 代替</b>：后者带 <c>"Header"</c> 默认值，
-    /// 会把「未声明」误判为「已声明」。本属性用于「是否需要取令牌」的判定
-    /// （<c>MethodGenerator.ShouldInjectToken</c>），必须保持「未声明 ⇒ false」语义。
-    /// </para>
-    /// <para>
-    /// G8-20 附带收敛：本属性把「原始接口级字段」的最后两个消费点（ShouldInjectToken）也收进模型，
-    /// 使 <c>InterfaceToken*</c> 字段仅存在于模型与解析器中 —— 由
-    /// <c>EffectiveTokenFieldUsageGuardTests</c> 强制（其余文件必须走 Effective*/HasExplicit* 访问器）。
+    /// 不可用 <see cref="EffectiveTokenInjectionMode"/> 代替：后者带默认值，会把未声明误判为已声明，
+    /// 而本属性用于是否取令牌的判定，须保持「未声明即 false」。原始接口级令牌字段仅限模型与解析器使用。
     /// </para>
     /// </remarks>
     public bool HasExplicitTokenInjectionMode
         => !string.IsNullOrEmpty(MethodTokenInjectionMode) || !string.IsNullOrEmpty(InterfaceTokenInjectionMode);
 
     /// <summary>
-    /// 方法级 Token 名称（从方法上的 [Token(Name = "...")] 特性获取，GEN-09）。
-    /// 方法级优先于接口级。未指定时为 null，生成器按「方法级 → 接口级 → 默认」回退。
+    /// 方法级令牌名称。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 取自方法上的 Token 特性，优先于接口级；未指定时为 null，消费方按方法级、接口级、默认依次回退。
+    /// </para>
+    /// </remarks>
     public string? MethodTokenName { get; set; }
 
     /// <summary>
@@ -250,11 +256,14 @@ internal class MethodAnalysisResult
     public bool? InterfaceTokenDisabled { get; set; }
 
     /// <summary>
-    /// 获取有效的免令牌阻断标志（）：方法级 &gt; 接口级 &gt; 默认 false（三态回退，
-    /// 与 <see cref="EffectiveTokenName"/> / <see cref="EffectiveTokenScopes"/> 同一「有效级」口径；
-    /// 接口级 Disabled = true 时方法级 <c>[Token(Disabled = false)]</c> 可重新启用）。
-    /// 为 true 时方法不取令牌、不注入、不参与令牌恢复。
+    /// 取生效的免令牌标志：方法级、接口级、默认 false。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 与 <see cref="EffectiveTokenName"/> 等属性同为三态回退口径；接口级为 true 时方法级可重新启用。
+    /// 为 true 时方法不取令牌、不注入、不参与令牌恢复。
+    /// </para>
+    /// </remarks>
     public bool EffectiveTokenDisabled => MethodTokenDisabled ?? InterfaceTokenDisabled ?? false;
 
     /// <summary>
@@ -309,7 +318,7 @@ internal class MethodAnalysisResult
 
     public bool CacheVaryByUser { get; set; }
 
-    /// <summary>是否使用滑动过期（[Cache(UseSlidingExpiration = true)]，M3-#27）。</summary>
+    /// <summary>是否使用滑动过期（Cache 特性的 UseSlidingExpiration）。</summary>
     public bool CacheUseSlidingExpiration { get; set; }
 
     public bool RetryEnabled { get; set; }
@@ -320,7 +329,7 @@ internal class MethodAnalysisResult
 
     public bool RetryUseExponentialBackoff { get; set; } = true;
 
-    /// <summary>是否允许对非幂等 HTTP 方法重试（[Retry(AllowNonIdempotent = true)]，M2-#12）。</summary>
+    /// <summary>是否允许对非幂等 HTTP 方法重试（Retry 特性的 AllowNonIdempotent）。</summary>
     public bool RetryAllowNonIdempotent { get; set; }
 
     public bool CircuitBreakerEnabled { get; set; }

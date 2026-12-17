@@ -122,13 +122,14 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// P2-4：XML 内容类型 + 自定义 HttpClient 类型未实现 <c>IXmlHttpClient</c>。
-    /// <para>
-    /// 降级为 Info：生成代码的 XML 序列化/反序列化经 <c>IHttpRequestExecutor</c> + 编译期
-    /// <c>XmlSerializer</c> 字段完成，**不**调用客户端的 XML 能力；仅当同一客户端类型还被
-    /// 非生成路径当作 <c>IXmlHttpClient</c> 使用时才需要该接口。原 Warning 属误报噪音。
-    /// </para>
+    /// 声明 XML 内容类型但客户端未实现 IXmlHttpClient。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 级别为 Info：生成代码的 XML 序列化经 IHttpRequestExecutor 与编译期 XmlSerializer 完成，不调用客户端的
+    /// XML 能力；仅当该类型还被非生成路径当作 IXmlHttpClient 使用时才需补齐接口。
+    /// </para>
+    /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientXmlNotSupported = new(
         id: "HTTPCLIENT009",
         title: "HttpClient 类型未实现 IXmlHttpClient（生成路径不依赖）",
@@ -179,9 +180,9 @@ internal static class Diagnostics
     /// </summary>
     /// <remarks>
     /// <para>
-    /// JIT 下走反射序列化器，行为正确；<b>Native AOT/裁剪</b>下元素类型 T 若不在任何
-    /// <c>JsonSerializerContext</c> 中，反序列化会返回 <c>default</c> —— 这是<b>静默</b>的失败模式
-    /// （无异常、无日志，流枚举出空/默认元素），故选择 Warning（D5-A）而非 Info：
+    /// JIT 下走反射序列化器，行为正确；Native AOT/裁剪下元素类型 T 若不在任何
+    /// <c>JsonSerializerContext</c> 中，反序列化会返回 <c>default</c> —— 这是静默的失败模式
+    /// （无异常、无日志，流枚举出空/默认元素），故选择 Warning 而非 Info：
     /// 提示必须默认可见，且允许使用方以 <c>#pragma warning disable MUDGEN301</c> / <c>NoWarn</c> 显式抑制
     /// （故不加 <c>NotConfigurable</c>）。
     /// </para>
@@ -265,18 +266,18 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// G7-04a：同一编译 ≥2 个 <c>[HttpClientApi]</c> 接口共存时，提示命名客户端与实现类解析脱节。
+    /// 同一编译含两个及以上接口共存时，提示命名客户端与实现类解析脱节。
     /// </summary>
     /// <remarks>
     /// <para>
     /// 注册端生成 <c>AddMudHttpClient("{Interface}_HttpClient", ...)</c> 命名客户端，但实现类构造函数
-    /// 注入的是<b>类型级</b> <c>IEnhancedHttpClient</c> / <c>IHttpRequestExecutor</c>（<c>RegisterNamedClient</c>
+    /// 注入的是类型级 <c>IEnhancedHttpClient</c> / <c>IHttpRequestExecutor</c>（<c>RegisterNamedClient</c>
     /// 以 <c>TryAddTransient</c> 注册，先注册者胜）。因此各接口的命名客户端与 <c>[HttpClientApi(Timeout)]</c>
     /// 配置仅在对应名称被注册为默认 <c>IEnhancedHttpClient</c> 时才生效，多接口场景下不按命名隔离。
     /// </para>
     /// <para>
     /// 级别为 Info（非 Error/Warning）：代码可编译且多数单接口场景语义正确，提示语引导阅读 README；
-    /// 仅当同一编译 ≥2 个接口时报告，避免噪音。<b>不加</b> <see cref="WellKnownDiagnosticTags.NotConfigurable"/>
+    /// 仅当同一编译 ≥2 个接口时报告，避免噪音。不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/>
     /// （用户可通过注册命名客户端为默认实例修复，且需避免连坐抑制分析器诊断，见本文件顶部标签分层准则）。
     /// </para>
     /// </remarks>
@@ -392,30 +393,13 @@ internal static class Diagnostics
         customTags: WellKnownDiagnosticTags.NotConfigurable);
 
     /// <summary>
-    /// 接口成员未被生成实现，已发射占位实现（运行期调用将抛 NotSupportedException）。
+    /// 接口成员未生成实现，已发射占位实现。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 用途：保证生成类始终满足接口契约（不再产生 CS0535）之后，占位成员的存在必须编译期可见，
-    /// 否则会把编译期错误静默降级为运行期故障。
-    /// </para>
-    /// <para>
-    /// <b>级别为 Error</b>：占位成员在运行期必然抛 <see cref="System.NotSupportedException"/>，
-    /// 属「接口声明的成员实际不可用」。修复前该情形表现为 <c>CS0535</c>（编译失败），
-    /// 若降级为 Warning 则构建转为成功，等于把原本的编译期失败改成运行期故障 ——
-    /// 对未标注 <c>[IgnoreGenerator]</c> 的属性/索引器/事件尤为危险（该情形没有其它 Error 级诊断兜底）。
-    /// </para>
-    /// <para>
-    /// <b>不得添加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/> 标签</b>：实测规律为
-    /// 「生成器报出 <c>Error</c> 且带 <c>NotConfigurable</c> 标签的诊断时，同一编译中的<b>分析器</b>诊断
-    /// （<c>MUD001</c>/<c>MUD002</c>/<c>MUD004</c>）整体不再呈现」（<c>HTTPCLIENT004</c>/<c>HTTPCLIENT005</c> 均可复现；
-    /// 去掉标签或降为 Warning 后立即恢复）。本诊断是占位实现唯一可靠的可见性来源，必须始终呈现，故不加该标签。
-    /// </para>
-    /// <para>
-    /// <b>报告约定：每次发射占位实现都报告</b>（不再沿用「有更具体诊断就不报」的旧约定）。
-    /// 原因有二：其一，本诊断承载其它诊断无法替代的信息（占位已发射、运行期将抛异常）；
-    /// 其二，兜底诊断可能是分析器诊断（MUD001/MUD002），而它受上一条规律影响可能整体消失，
-    /// 一旦消失而本诊断又未报，占位实现就变成<b>静默</b>的运行期故障。
+    /// 级别为 Error：占位成员运行期必抛 NotSupportedException，其存在必须编译期可见。
+    /// 不可加 NotConfigurable —— Error 级加该标签会使同一编译中的分析器诊断整体不再呈现，
+    /// 而本诊断是占位实现唯一可靠的可见性来源。每次发射占位实现都报告，不因存在更具体的诊断而省略。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientMemberNotGeneratedPlaceholder = new(
@@ -427,31 +411,13 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// CFG-29（v3.1）：<c>[CircuitBreaker]</c> 特性参数取值超出该字段的有效域。
+    /// 报告 CircuitBreaker 参数取值超出有效域。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 本诊断承载四个<b>同为 Error 级</b>的条件，避免为同一语义拆分多个 ID
-    /// （<c>DocumentationContractTests</c> 按 ID 建索引，同一 ID 只能登记一个 <c>DefaultSeverity</c>；
-    /// 与既有 <c>HTTPCLIENT025</c> 同一描述符覆盖 4 种编排的风格一致）：
-    /// </para>
-    /// <list type="number">
-    ///   <item><c>FailureThreshold &lt; 1</c>（无条件）——<c>SamplingDurationSeconds = 0</c> 时该值直传
-    ///     <c>CircuitBreakerAsync(exceptionsAllowedBeforeBreaking:)</c>，<c>&lt;= 0</c> 会使 Polly 抛 <c>ArgumentOutOfRangeException</c>；</item>
-    ///   <item><c>SamplingDurationSeconds &gt; 0 &amp;&amp; FailureThreshold &gt; 100</c> —— 高级模式下该值为失败率百分比，
-    ///     <c>PollyResiliencePolicyProvider</c> 会把 <c>&gt; 100</c> <b>静默压成 100%</b>（配置静默失效）；</item>
-    ///   <item><c>SamplingDurationSeconds &gt; 0 &amp;&amp; MinimumThroughput &lt; 2</c> —— Polly <c>AdvancedCircuitBreakerAsync</c> 下限；</item>
-    ///   <item><c>BreakDurationSeconds &lt;= 0</c> —— 熔断时长必须为正。</item>
-    /// </list>
-    /// <para>
-    /// <b>为何必须落在生成器而非 Attribute setter</b>：Roslyn <b>从不实例化</b> Attribute
-    /// （特性以元数据形式存在于编译产物中，生成器读到的是 <see cref="AttributeData"/>），
-    /// 因此写在 <c>CircuitBreakerAttribute</c> setter 中的校验在任何编译路径下都不会执行 ——
-    /// 这与 <c>CircuitBreakerOptions</c>（运行期由 DI/委托实例化，setter 会执行）形成根本差异。
-    /// </para>
-    /// <para>
-    /// <b>不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/></b>：使用者改一行即可修复，
-    /// 且需避免"Error + NotConfigurable 连坐抑制同编译内全部分析器诊断"（见本文件顶部标签分层准则）。
+    /// 级别为 Error，单个 ID 覆盖四种条件：FailureThreshold 小于 1；采样时长大于 0 时 FailureThreshold
+    /// 大于 100 或 MinimumThroughput 小于 2；BreakDurationSeconds 不大于 0。
+    /// 校验必须在生成器执行：Roslyn 不实例化特性，写在特性 setter 中的校验不会运行。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor CircuitBreakerAttributeValueOutOfRange = new(
@@ -463,18 +429,12 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// CFG-32（v3.1）：<c>[Timeout]</c> 特性有效值 <c>&lt;= 0</c>。
+    /// 报告 Timeout 特性取值非正。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 旧行为：<c>[Timeout(0)]</c> 会生成 <c>TimeoutEnabled = true, TimeoutMilliseconds = 0</c>，
-    /// 进而构造 <c>Policy.TimeoutAsync(TimeSpan.Zero, …)</c> —— 一个语义不可预期的策略，
-    /// 且与 <c>TimeoutOptions</c>（setter 抛 <c>ArgumentOutOfRangeException</c>）形成保护等级差。
-    /// </para>
-    /// <para>
-    /// <b>不误报「未声明」</b>：仅在特性<b>存在</b>时校验；未声明 <c>[Timeout]</c> 仍表示
-    /// <c>MethodTimeoutEnabled = false</c>（既有语义，由 <c>MethodAnalyzer.AnalyzeTimeoutAttribute</c> 的
-    /// <c>null</c> 分支返回）。
+    /// 级别为 Error，仅在特性存在时校验：未声明 Timeout 表示方法级超时不启用，不报本诊断。
+    /// 非正值会生成语义不可预期的零超时策略。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor TimeoutAttributeNonPositive = new(
@@ -486,7 +446,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// A4：继承模式下派生类使用 <c>new</c> 隐藏基类的应用切换成员（UseApp/BeginScope/UseDefaultApp 等）。
+    /// 继承模式下派生类使用 <c>new</c> 隐藏基类的应用切换成员（UseApp/BeginScope/UseDefaultApp 等）。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -508,22 +468,13 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// 继承链上「基类运行模式」与「派生类运行模式」不匹配，生成的 <c>base(...)</c> 位置实参
-    /// 类型必然错位（CS1503/CS1729 指向生成文件），而 <c>BaseClassValidator</c> 对生成类名（无命名空间点）
-    /// 会短路跳过校验 ⇒ 此前是「无诊断的不可编译产物」。
+    /// 报告继承组合的基类与派生类运行模式不匹配。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>支持的组合</b>（9 组中仅 4 组）：基/派生同为 Default、同为 TokenManager、同为 HttpClient，
-    /// 以及「基 Default × 派生 TokenManager」（派生持有令牌源，可向基类回传 <c>AppManager.GetDefaultApp()</c>）。
-    /// 其余 5 组缺少基类构造函数所需的「源」（<c>ITokenProvider</c>/令牌管理器、<c>HttpClient</c>、<c>IMudAppContext</c>），
-    /// 无法在不改变派生类构造函数签名的前提下补齐。
-    /// </para>
-    /// <para>
-    /// 级别为 <b>Error</b>（fail-fast，未发布无兼容义务）：<b>不加</b>
-    /// <see cref="WellKnownDiagnosticTags.NotConfigurable"/> —— 用户可通过统一两级配置或
-    /// <c>InheritedFrom</c> 指向自维护基类修复；加该标签会连坐抑制同一编译中的全部分析器诊断
-    /// （见本文件顶部标签分层准则）。
+    /// 仅基/派生同为 Default、同为 TokenManager、同为 HttpClient，以及基 Default 配派生 TokenManager 四种组合
+    /// 可生成；其余组合缺少基类构造函数所需的来源，base 实参类型必然错位。级别为 Error：通过统一两级配置
+    /// 或改用 InheritedFrom 指向自维护基类即可修复，故不加 NotConfigurable。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor BaseRuntimeModeMismatch = new(
@@ -546,7 +497,7 @@ internal static class Diagnostics
     /// 夹取后语义安全，不必阻断既有构建。
     /// </para>
     /// <para>
-    /// <c>&lt;= 0</c> 不报告（保持既有归一语义：回退默认值，见 07 §G7-B）。
+    /// <c>&lt;= 0</c> 不报告（回退默认值）。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor FilePathBufferSizeOutOfRange = new(
@@ -558,9 +509,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// M6-HC-02：参数名疑似 HTTP 头参数（名字含 "header"），但既未匹配 [Header] 也未匹配
-    /// [HeaderCollection]，生成代码不会将其发射到请求头。低噪音 Info 提示——常见根因是
-    /// 特性名拼写错误或遗漏标注。接线修复前的旧行为是完全静默（无任何编译期提示）。
+    /// 报告参数名疑似请求头但未标注 Header 特性。
     /// </summary>
     public static readonly DiagnosticDescriptor SuspectedHeaderParameterMissingAttribute = new(
         id: "HTTPCLIENT037",
@@ -571,15 +520,12 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// P2-5：接口声明的语义符号无法解析（<c>InterfaceModel.Symbol</c> 为 null，常见于接口声明
-    /// 语法不完整，如 IDE 输入中途）。此前该分支完全静默 return——实现类整体消失，接口未实现
-    /// 成员将以 CS0535 呈现，但编译错误不指向根因。低噪音 Info 提示，修复语法后自动消失。
+    /// 报告接口声明符号无法解析而跳过的实现类生成。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// FAWM（<c>ForAttributeWithMetadataName</c>）在 transform 前会跳过 <c>GetDeclaredSymbol</c>
-    /// 为 null 的声明，故本诊断经标准管线通常不可达；保留该 fail-closed 契约以确保
-    /// 「符号解析失败 ⇒ 必有编译期提示」不因管线演化而失效。
+    /// 级别为 Info，修复语法后自动消失。标准管线在 transform 前会跳过符号为 null 的声明，本诊断通常不可达，
+    /// 保留以维持「符号解析失败必有编译期提示」的 fail-closed 契约。
     /// </para>
     /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientInterfaceSymbolUnresolved = new(
@@ -591,7 +537,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// F-1（G-1）：方法级 <c>[Token(Disabled = true)]</c>（有效级：方法级 &gt; 接口级）与令牌注入参数同用。
+    /// 方法级 <c>[Token(Disabled = true)]</c>（有效级：方法级 &gt; 接口级）与令牌注入参数同用。
     /// 免令牌方法不取令牌、不注入、不参与令牌恢复，<c>TokenType</c>/<c>TokenManagerKey</c>/<c>InjectionMode</c>/
     /// <c>Name</c>/<c>Scopes</c>/<c>Scheme</c>/<c>RequiresUserId</c> 等注入参数一律不写入生成代码 ——
     /// 静默忽略会让「配置以为生效、实际被丢弃」不可见，故以 Warning 提示参数被忽略。
@@ -605,7 +551,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// F-1（G-1）：参数级 <c>[Token(Disabled = true)]</c>。<c>Disabled</c> 语义是「阻断接口级 <c>[Token]</c> 继承」，
+    /// 参数级 <c>[Token(Disabled = true)]</c>。<c>Disabled</c> 语义是「阻断接口级 <c>[Token]</c> 继承」，
     /// 仅在方法级/接口级有意义；参数级 <c>[Token]</c> 是「令牌参数」标记，不涉及继承，
     /// 该设置无意义并被忽略（参数仍按令牌参数语义处理），故告警并指引改到方法级标注。
     /// </summary>
@@ -618,14 +564,14 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// P0-2：HttpClient 模式下 <c>[Cache]</c> 的作用域边界提示。
-    /// <para>
-    /// HttpClient 模式无应用上下文来源（<c>_appContextHolder</c>/<c>_appManager</c> 均不注入），
-    /// 进程级缓存单例的键在应用维度恒为 <c>"default"</c>；客户端维度仅在客户端实现
-    /// <c>IHttpClientIdentity</c> 时生效。多客户端/多应用共用进程时仍可能串缓存，
-    /// 故编译期给出三条可执行指引（与运行期接缝互补，不宣称完全闭合）。
-    /// </para>
+    /// 提示 HttpClient 模式下缓存为进程级共享。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// HttpClient 模式无应用上下文来源，缓存键的应用维度恒为默认值，客户端维度仅在客户端实现
+    /// IHttpClientIdentity 时生效；多客户端或多应用共用进程时可能互相命中。级别为 Warning。
+    /// </para>
+    /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientModeCacheProcessScoped = new(
         id: "HTTPCLIENT041",
         title: "HttpClient 模式下缓存为进程级共享",
@@ -635,12 +581,14 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// P1-3：接口级 <c>[HttpClientApi(Timeout = 0)]</c> 或负值。
-    /// <see cref="System.Net.Http.HttpClient.Timeout"/> 不接受 <see cref="System.TimeSpan.Zero"/> 与负值
-    /// （运行期抛 <see cref="System.ArgumentOutOfRangeException"/>，发生在命名客户端创建期、消息不指向特性）。
-    /// README 明言「大于 0 时」才生成赋值；显式 ≤0 的语义按「使用默认 100 秒」处理并告警，
-    /// 避免「配置以为生效、实际进默认值」不可见（与 HTTPCLIENT021 同口径的配置静默失效提示）。
+    /// 报告接口级 HttpClientApi 超时取值无效。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// HttpClient.Timeout 不接受零与负值，故非正值按使用默认超时处理并报告 Warning，
+    /// 避免配置实际未生效而无提示。
+    /// </para>
+    /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientApiTimeoutIgnored = new(
         id: "HTTPCLIENT042",
         title: "Timeout 取值无效，已忽略",
@@ -746,7 +694,7 @@ internal static class Diagnostics
     /// 会在类首次访问时抛 <see cref="System.PlatformNotSupportedException"/>。
     /// </para>
     /// <para>
-    /// 语义说明：AOT007 <b>仅</b>在 AOT 上下文下报告（分析器通过 isAotEnabled 提前 return）。
+    /// 语义说明：AOT007 仅在 AOT 上下文下报告（分析器通过 isAotEnabled 提前 return）。
     /// 非 AOT 项目（未设置 IsAotCompatible=true 且未设置 PublishAot=true）即使引用了本诊断分析器，
     /// 也不会收到 AOT007 错误，因此不会阻止非 AOT 项目使用 XML 序列化。这是设计意图，
     /// 不应被误读为"全局阻止 XML 使用"——XML 路径在 JIT/非 AOT 部署场景仍完全可用。
@@ -764,12 +712,12 @@ internal static class Diagnostics
         helpLinkUri: "https://learn.microsoft.com/dotnet/core/deploying/native-aot");
 
     /// <summary>
-    /// [F10 修复] AOT007 降级变体：仅 <c>IsAotCompatible=true</c>（但未发布 Native AOT）时使用。
+    /// AOT007 降级变体：仅 <c>IsAotCompatible=true</c>（但未发布 Native AOT）时使用。
     /// 语义：AOT 分析器已启用但运行期未必 AOT —— 降为 Warning，并提示改用 PublishAot/MudAotRuntimeMode 显式声明。
     /// 严格模式（WarningsAsErrors）下仍可升级为 Error，CI 门禁强度由用户掌控。
     /// </summary>
     /// <remarks>
-    /// <b>RS2001 抑制说明</b>：发布跟踪（<c>AnalyzerReleases.*.md</c>）以<b>规则 ID</b> 为键，
+    /// RS2001 抑制说明：发布跟踪（<c>AnalyzerReleases.*.md</c>）以规则 ID 为键，
     /// 同一 ID 只能登记一个 Severity。本变体与 Error 变体刻意共用 <c>AOT007</c>
     /// （用户侧只感知一个"XML 不支持"规则，级别差异由 <c>MudAotRuntimeMode</c>/<c>PublishAot</c> 决定），
     /// 因此发布跟踪必然与其中一个描述符的级别不符 → RS2001。
@@ -912,7 +860,7 @@ internal static class Diagnostics
 
     /// <summary>PAYLOAD008：生成物 <c>PayloadFieldMap</c> 与本类（CS0102）或继承链（CS0108）上的同名成员冲突。</summary>
     /// <remarks>
-    /// v2.4 扩面：除「本类已声明同名成员」（并存 ⇒ <c>CS0102</c>）外，还覆盖
+    /// 扩展范围：除「本类已声明同名成员」（并存 ⇒ <c>CS0102</c>）外，还覆盖
     /// 「继承链上已有同名成员」——生成物是 <c>public static</c> 成员，会**隐藏**基类同名成员（<c>CS0108</c>），
     /// 该告警同样会泄漏到消费方构建（<c>TreatWarningsAsErrors</c> 下即失败），且 <c>// &lt;auto-generated/&gt;</c> 不抑制。
     /// </remarks>

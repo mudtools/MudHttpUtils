@@ -19,21 +19,21 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>保守不漏报纪律</b>：命中判定为「任一标识符 token 的文本<b>包含</b>目标标记（Ordinal 子串）」——
+/// 保守不漏报纪律：命中判定为「任一标识符 token 的文本包含目标标记（Ordinal 子串）」——
 /// 别名（<c>using JSC = ...JsonSerializerContext;</c>）、完全限定名、省略 <c>Attribute</c> 后缀、
 /// 生成文件、partial 分部声明均含目标标识符 token，不会漏；误触发（如自定义类型名恰好含标记）
 /// 只是退回精确路径，无害。
 /// </para>
 /// <para>
-/// <b>缓存粒度（评审修正）</b>：按 <see cref="SyntaxTree"/> 做 <see cref="ConditionalWeakTable{TKey, TValue}"/>
+/// 缓存粒度（评审修正）：按 <see cref="SyntaxTree"/> 做 <see cref="ConditionalWeakTable{TKey, TValue}"/>
 /// 缓存——语法树对象跨 <see cref="Compilation"/> 复用（文件未改动时树恒定），IDE 稳态下
 /// 未改动文件的扫描结果真正命中；若按 Compilation 缓存，每次击键的新编译都会全量重扫
 /// （正是本次修复要消灭的失效模式）。Compilation 层仅做各树结果的 O(树数) 聚合。
 /// </para>
 /// <para>
-/// <b>适用边界</b>：只可用于「目标声明必然在本编译源文本中出现目标标识符」的判定
+/// 适用边界：只可用于「目标声明必然在本编译源文本中出现目标标识符」的判定
 /// （如 [HttpClientApi] / [HttpJsonSerializable] 标注面）。
-/// <b>不可</b>用于「经引用程序集中转的继承链」判定（如 JsonSerializerContext 子类的传递基类），
+/// 不可用于「经引用程序集中转的继承链」判定（如 JsonSerializerContext 子类的传递基类），
 /// 该场景须用语法结构预检（BaseList 存在性），见 AotDtoCoverageAnalyzer.ComputeLocalContexts。
 /// </para>
 /// </remarks>
@@ -47,7 +47,7 @@ internal static class SyntaxPrefilter
     private static readonly ConditionalWeakTable<SyntaxTree, ConcurrentDictionary<string, StrongBox<bool>>> ScanCache = new();
 
     /// <summary>
-    /// 编译中是否<b>可能</b>存在携带目标标记的声明（保守判定：false 一定不存在，true 只是疑似）。
+    /// 编译中是否可能存在携带目标标记的声明（保守判定：false 一定不存在，true 只是疑似）。
     /// </summary>
     /// <param name="compilation">编译单元。</param>
     /// <param name="marker1">目标标记（标识符 token 文本的 Ordinal 子串）。</param>
@@ -69,13 +69,13 @@ internal static class SyntaxPrefilter
     }
 
     /// <summary>
-    /// 单个类型声明的特性名文本预检（）：属性名中不含目标标记的声明，
-    /// 其符号绑定（<c>GetDeclaredSymbol</c>）可安全跳过。
+    /// 预检类型声明的特性名文本是否含目标标记。
     /// </summary>
     /// <remarks>
-    /// 只查 <c>AttributeLists</c> 的名称 token：目标特性必然在某个 partial 分部的特性列表中
-    /// 以标识符形式出现（省略 <c>Attribute</c> 后缀 / 完全限定 / 别名均含目标 token）。
-    /// 误命中（属性名含标记但精确比较不通过）只是多付一次符号绑定，无害。
+    /// <para>
+    /// 只查特性列表的名称 token：目标特性必然以标识符形式出现，省略 Attribute 后缀、完全限定或别名均命中。
+    /// 误命中只是多付一次符号绑定，无害。
+    /// </para>
     /// </remarks>
     internal static bool MayHaveAttribute(TypeDeclarationSyntax typeDecl, string marker)
     {

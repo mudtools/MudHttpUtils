@@ -16,13 +16,11 @@ using OpenTelemetry.Trace;
 namespace Mud.HttpUtils.OpenTelemetry;
 
 /// <summary>
-/// Mud 可观测性共享装配内核——唯一装配入口。
+/// 组装可观测性管道的统一入口。
 /// </summary>
 /// <remarks>
-/// <para>本类型将「装配剧本」（Resource + Sampler + 源/Meter 注册 + Instrumentation 开关 + OTLP 导出 + Configure* 回调顺序）
-/// 收敛为唯一实现，各产品线通过 <see cref="MudObservabilityContribution"/> 描述自身结构信息。</para>
-/// <para>两个 <see cref="AddMudObservability(IServiceCollection, MudObservabilityContribution, MudObservabilityOptions)"/> 重载
-/// 均不使用可选参数（规避 RS0026）。</para>
+/// 各产品线以 <see cref="MudObservabilityContribution"/> 描述源与 Meter，本类型统一装配 Resource、采样、
+/// Instrumentation 与 OTLP 导出，并串接自定义委托。须在宿主构建前调用一次。
 /// </remarks>
 public static class MudObservabilityBootstrap
 {
@@ -39,8 +37,7 @@ public static class MudObservabilityBootstrap
     /// <exception cref="ArgumentOutOfRangeException"><see cref="MudObservabilityOptions.SamplingRatio"/> 越界。</exception>
     /// <exception cref="OptionsValidationException">完整校验失败。</exception>
     /// <remarks>
-    /// <para>同一 <paramref name="services"/> 内注册不同产品的贡献 → 抛 <see cref="InvalidOperationException"/>（双重入口禁令）。</para>
-    /// <para>同一产品重复注册 → 幂等短路：不重复装配，原样返回首次装配的 <see cref="OpenTelemetryBuilder"/>（首次注册的配置生效）。</para>
+    /// 同一集合内注册不同产品的贡献会抛异常；同一产品重复注册幂等短路，以首次配置为准。
     /// </remarks>
     public static OpenTelemetryBuilder AddMudObservability(
         this IServiceCollection services,
@@ -197,7 +194,7 @@ public static class MudObservabilityBootstrap
     }
 
     /// <summary>
-    /// 唯一装配入口（<see cref="Action{T}"/> 友好形态）：内部 <c>new MudObservabilityOptions()</c> + <paramref name="configure"/> + 委托第 1 重载。
+    /// 以配置委托形式装配可观测性管道。
     /// </summary>
     /// <param name="services">服务集合。</param>
     /// <param name="contribution">产品线贡献描述。</param>
@@ -218,7 +215,7 @@ public static class MudObservabilityBootstrap
     }
 
     /// <summary>
-    /// 只向既有 <see cref="OpenTelemetryBuilder"/> 追加本次贡献的源与 Meter（供自建管道的主机）。不调用 <c>AddOpenTelemetry()</c>。
+    /// 向既有构建器追加本产品线的源与 Meter。
     /// </summary>
     /// <param name="builder">已有的 OpenTelemetry 构建器。</param>
     /// <param name="contribution">产品线贡献描述。</param>
@@ -226,11 +223,8 @@ public static class MudObservabilityBootstrap
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> 或 <paramref name="contribution"/> 为 <c>null</c>。</exception>
     /// <exception cref="ArgumentException">贡献校验失败（必填字段缺失）。</exception>
     /// <remarks>
-    /// <para>本方法仅追加 <c>WithTracing(AddSource)</c> 与 <c>WithMetrics(AddMeter)</c>，
-    /// 不配置 Resource / Sampler / OTLP 导出器 / Instrumentation 开关——这些由宿主自建管道负责。</para>
-    /// <para>贡献校验与 <see cref="AddMudObservability(IServiceCollection, MudObservabilityContribution, MudObservabilityOptions)"/> 同口径
-    /// （<c>ProductName</c> / <c>ActivitySourceName</c> 非空白，<c>MeterName</c> 与 <c>MeterWildcard</c> 至少一个非空白），
-    /// 避免空白源名被静默注册。</para>
+    /// 仅追加源与 Meter，不配置 Resource、采样、导出器与 Instrumentation 开关（由宿主自建管道负责）；
+    /// 贡献校验口径与 <see cref="AddMudObservability(IServiceCollection, MudObservabilityContribution, MudObservabilityOptions)"/> 一致。
     /// </remarks>
     public static OpenTelemetryBuilder AddMudObservabilitySources(
         this OpenTelemetryBuilder builder,
@@ -290,7 +284,7 @@ internal sealed class MudObservabilityBootstrapMarker
 
     /// <summary>
     /// 首次装配返回的 <see cref="OpenTelemetryBuilder"/>。
-    /// 同产品重复注册时由 <see cref="MudObservabilityBootstrap"/> 原样返回，实现真正的幂等（不再重复装配）。
+    /// 同产品重复注册时由 <see cref="MudObservabilityBootstrap"/> 原样返回，实现幂等装配。
     /// </summary>
     internal OpenTelemetryBuilder Builder { get; }
 }

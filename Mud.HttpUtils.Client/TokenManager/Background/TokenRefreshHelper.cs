@@ -6,11 +6,9 @@ namespace Mud.HttpUtils;
 internal static class TokenRefreshHelper
 {
     /// <summary>
-    /// SR-M4（P3.2，D14）后台刷新注册守卫的单一实现：<see cref="ITokenManager.SupportsBackgroundRefresh"/>
-    /// 为 false 的管理器静默跳过并记日志。两个后台服务（net6+ <c>TokenRefreshHostedService</c> 与
-    /// netstandard2.0 <see cref="TokenRefreshBackgroundService"/>）共用，消除双实现行为漂移（单一真相原则）。
+    /// 按 <see cref="ITokenManager.SupportsBackgroundRefresh"/> 决定是否登记管理器：不支持则记日志并跳过。
     /// </summary>
-    /// <returns>true = 允许注册；false = 已跳过（调用方不得登记该管理器）。</returns>
+    /// <returns>true = 已登记；false = 已跳过（调用方不得登记该管理器）。</returns>
     public static bool TryRegisterTokenManager(
     ConcurrentDictionary<string, ITokenManager> tokenManagers,
     ITokenManager tokenManager,
@@ -23,7 +21,7 @@ internal static class TokenRefreshHelper
             return false;
         }
 
-        // 默认键用类型全名，同实例重复注册幂等覆盖（原 Guid 每次生成新键 → 重复刷新）
+        // 默认键用类型全名，同名重复注册幂等覆盖
         var key = name ?? tokenManager.GetType().FullName!;
         tokenManagers[key] = tokenManager;
         MudHttpClientLog.TokenManagerRegistered(logger, key);
@@ -34,9 +32,8 @@ internal static class TokenRefreshHelper
     /// 刷新所有已注册的令牌管理器，返回是否应继续后台刷新调度。
     /// </summary>
     /// <remarks>
-    /// P1.6（TK-10）：<see cref="TokenRefreshBackgroundOptions.StopOnError"/> 为 <c>true</c> 时任一管理器刷新失败即
-    /// 返回 <c>false</c>（停止调度）；为 <c>false</c> 时记录错误并继续，返回 <c>true</c>。
-    /// 本重载为单次调用的简便形式（内部使用临时状态），供无需跨调度周期保留"连续失败计数"的调用方使用。
+    /// <see cref="TokenRefreshBackgroundOptions.StopOnError"/> 为 true 时任一管理器失败即返回 false（停止调度），
+    /// 为 false 时记录错误并继续。连续失败计数不跨调用保留，需要跨调度周期累计时使用带 state 的重载。
     /// </remarks>
     public static async Task<bool> RefreshAllTokenManagersAsync(
     ConcurrentDictionary<string, ITokenManager> tokenManagers,

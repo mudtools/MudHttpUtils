@@ -7,19 +7,11 @@
 
 namespace Mud.HttpUtils.Helpers;
 
-/// <summary>
-/// 成功响应体守卫流 —— 在 <b>读取阶段</b> 统计累计字节数，一旦超过上限立即抛出
-/// <see cref="Mud.HttpUtils.ApiRequestException"/>，避免把超限内容全量读入内存后才发现超限（OOM 防护）。
-/// </summary>
+/// <summary>在读取阶段限制成功响应体字节数。</summary>
 /// <remarks>
-/// 供 <c>EnhancedHttpClient</c>（JSON/XML 反序列化、<c>byte[]</c> 下载）与
-/// <c>DefaultHttpRequestExecutor</c>（生成代码路径响应读取）共用，确保
-/// <c>MaxSuccessResponseBytes</c> 语义一致：
-/// <list type="bullet">
-/// <item>与 Content-Length 预判配合：已知长度超限在读取前即失败，未知长度（chunked）由本流兜底；</item>
-/// <item>只读包装，不复制缓冲 —— 合规响应零额外拷贝，仅在累计读取超过上限的瞬间抛出；</item>
-/// <item>累计读取 <b>等于</b> 上限不抛出（语义为"超过"才拒绝）。</item>
-/// </list>
+/// 已知 Content-Length 时由调用方预判，未知长度（chunked）由本流兜底；累计读取超过上限立即抛
+/// <see cref="Mud.HttpUtils.ApiRequestException"/>，防 OOM。只读包装、不复制缓冲；累计读取等于上限不抛。
+/// 可 seek 流回卷时同步回退已读计数。非线程安全。
 /// </remarks>
 internal sealed class SuccessResponseGuardStream : Stream
 {

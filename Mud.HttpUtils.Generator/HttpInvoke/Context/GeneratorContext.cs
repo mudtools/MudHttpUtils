@@ -12,8 +12,13 @@ using Mud.HttpUtils.Generator.Consts;
 namespace Mud.HttpUtils.HttpInvoke.Context;
 
 /// <summary>
-/// 生成上下文
+/// 单个接口的生成上下文。
 /// </summary>
+/// <remarks>
+/// <para>
+/// 承载接口符号、语义模型、配置与已发射成员名集合；实例与单个接口一一对应，内部的缓存与集合不跨实例共享。
+/// </para>
+/// </remarks>
 [DebuggerDisplay("{InterfaceSymbol?.Name} (Methods={AllMethods.Count}, HasToken={HasTokenManager}, HasCache={HasCache})")]
 internal class GeneratorContext
 {
@@ -57,17 +62,24 @@ internal class GeneratorContext
     public bool IsAotEnabled { get; }
 
     /// <summary>
-    /// [v2.4 §3.4 修复] 是否在生成代码头部发射 #nullable enable。
-    /// 由 HttpInvokeClassSourceGenerator 从 build_property.Nullable 读取后逐层传入。
-    /// 默认 true（向后兼容）。消费项目 Nullable=disable 时不发射，避免冗余告警。
+    /// 是否在生成代码头部发射 #nullable enable。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 由生成器从 build_property.Nullable 读取后逐层传入，默认 true；消费项目禁用可空时置 false，避免冗余告警。
+    /// </para>
+    /// </remarks>
     public bool EmitNullableEnable { get; }
 
     /// <summary>
-    /// [修复] 是否在生成代码上标注 [GeneratedCode] 特性。
-    /// 由 HttpInvokeClassSourceGenerator 从 build_property.MudEmitGeneratedCodeMarkers 读取后逐层传入。
-    /// 默认 true（向后兼容）。设为 false 时不标注，便于调试生成代码中的警告。
+    /// 是否在生成代码上标注 GeneratedCode 特性。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 由生成器从 build_property.MudEmitGeneratedCodeMarkers 读取后逐层传入，默认 true；
+    /// 置 false 时不标注，便于调试生成代码中的警告。
+    /// </para>
+    /// </remarks>
     public bool EmitGeneratedCodeMarkers { get; }
 
     /// <summary>
@@ -103,7 +115,7 @@ internal class GeneratorContext
     /// <remarks>
     /// <para>
     /// 用途：契约补全（<see cref="Mud.HttpUtils.HttpInvoke.Implementation.InterfaceContractCompletionGenerator"/>
-    /// 与 <c>MethodGenerator</c> 的占位实现）必须避开生成器<b>按模式无条件发射</b>的成员，
+    /// 与 <c>MethodGenerator</c> 的占位实现）必须避开生成器按模式无条件发射的成员，
     /// 否则会产生重复成员（CS0111/CS0102）。
     /// </para>
     /// <para>
@@ -123,29 +135,33 @@ internal class GeneratorContext
     public void MarkMemberProvided(string memberName) => ProvidedMemberNames.Add(memberName);
 
     /// <summary>
-    /// [SW-01] 接口（含<b>间接</b>继承）是否已声明应用切换契约（<c>IAppContextSwitcher</c> 或 <c>IAppScopeSwitcher</c>）。
+    /// 接口是否已声明应用切换契约（含间接继承）。
     /// </summary>
     /// <remarks>
-    /// 生成器属 analyzer，<b>不引用</b> Mud.HttpUtils.Abstractions 程序集，故按<b>完全限定显示名</b>（含 <c>global::</c> 前缀）比对，
-    /// 避免与其它命名空间下的同名接口误匹配。判定含 <c>AllInterfaces</c>（间接继承），与 <c>SW-09</c>/令牌链路的既有口径一致。
+    /// <para>
+    /// 生成器不引用 Abstractions 程序集，按含 global 前缀的完全限定显示名比对，避免同名接口误匹配。
+    /// </para>
     /// </remarks>
     public bool HasAppSwitchContract =>
         HasInterfaceNamed(GlobalLegacyAppContextSwitcher) || HasAppScopeSwitcherContract;
 
     /// <summary>
-    /// [SW-01] 接口（含间接继承）是否已声明作用域面契约 <c>IAppScopeSwitcher</c>。
+    /// 接口是否已声明作用域切换契约（含间接继承）。
     /// </summary>
     /// <remarks>
-    /// 为 <c>true</c> 时生成类已通过接口<b>传递</b>获得该契约，无需在继承列表重复追加（避免冗余接口项）。
+    /// <para>
+    /// 为 true 时生成类已通过接口传递获得该契约，无需在继承列表重复追加。
+    /// </para>
     /// </remarks>
     public bool HasAppScopeSwitcherContract => HasInterfaceNamed(GlobalAppScopeSwitcher);
 
     /// <summary>
-    /// [SW-08] 接口（含间接继承）是否继承了<b>旧</b>切换契约 <c>IAppContextSwitcher</c>。
+    /// 接口是否继承旧切换契约（含间接继承）。
     /// </summary>
     /// <remarks>
-    /// 该契约含 <c>GetTokenAsync</c>，<b>仅</b> TokenManager 模式能完整生成；Default / HttpClient 模式下缺失成员会落入契约补全（<c>HTTPCLIENT024</c>）。
-    /// 用于生成"请改继承 <c>IAppScopeSwitcher</c>"的场景化失败指引。
+    /// <para>
+    /// 该契约含令牌获取成员，仅 TokenManager 模式能完整生成；其它模式下缺失成员会落入契约补全并产生错误级诊断。
+    /// </para>
     /// </remarks>
     public bool HasLegacyAppContextSwitcherContract => HasInterfaceNamed(GlobalLegacyAppContextSwitcher);
 
@@ -172,30 +188,36 @@ internal class GeneratorContext
     }
 
     /// <summary>
-    /// [BC-27] 接口（自身或任一基接口）是否声明了 <c>UseApp(string appKey)</c>。
+    /// 接口自身或基接口是否声明了 UseApp 成员。
     /// </summary>
     /// <remarks>
-    /// <b>用途</b>：<c></c> 移除了三个旧切换入口的<b>默认发射</b>；但当使用方接口<b>自行声明</b>同名成员时仍须发射实现 ——
-    /// 否则该成员会落入契约补全（<c>NotSupportedException</c> 占位 + <c>HTTPCLIENT024</c>（Error）），
-    /// 使原本可编译的代码变成编译失败（与 <c>SW-10</c> 被移出本轮是同一类风险）。
+    /// <para>
+    /// 使用方接口自行声明同名成员时必须发射实现，否则该成员会落入契约补全占位并报告错误级诊断，
+    /// 使原本可编译的代码编译失败。
+    /// </para>
     /// </remarks>
     public bool DeclaresUseAppMember =>
         DeclaresMethod(AppSwitchMemberNames.UseApp, IsSingleStringParameter);
 
     /// <summary>
-    /// [BC-27] 接口（自身或任一基接口）是否声明了 <c>UseDefaultApp()</c>。见 <see cref="DeclaresUseAppMember"/>。
+    /// 接口自身或基接口是否声明了 UseDefaultApp 成员。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 发射契约与 <see cref="DeclaresUseAppMember"/> 相同。
+    /// </para>
+    /// </remarks>
     public bool DeclaresUseDefaultAppMember =>
         DeclaresMethod(AppSwitchMemberNames.UseDefaultApp, IsParameterless);
 
     /// <summary>
-    /// [BC-27] 接口（自身或任一基接口）是否声明了 <c>BeginScope(string appKey)</c>。见 <see cref="DeclaresUseAppMember"/>。
+    /// 接口自身或基接口是否声明了单字符串参数的 BeginScope 成员。
     /// </summary>
     /// <remarks>
-    /// ⚠️ 必须按<b>签名</b>而非仅按名字判定：<see cref="IAppContextHolder.BeginScope"/> 的实例重载
-    /// （<c>BeginScope(IMudAppContext)</c>）属 Holder 面且<b>继续无条件发射</b>；
-    /// 若只按名字判定，「接口继承 <c>IAppContextHolder</c>」会被误判为「声明了 <c>BeginScope(string)</c>」，
-    /// 从而让退化的旧入口悄悄复活。
+    /// <para>
+    /// 必须按签名而非仅按名字判定：Holder 面的 BeginScope 实例重载继续无条件发射，
+    /// 只按名字判定会把继承该 Holder 契约误判为声明了本成员。
+    /// </para>
     /// </remarks>
     public bool DeclaresBeginScopeStringMember =>
         DeclaresMethod(AppSwitchMemberNames.BeginScope, IsSingleStringParameter);
@@ -209,7 +231,7 @@ internal class GeneratorContext
            && method.Parameters[0].Type.SpecialType == SpecialType.System_String;
 
     /// <summary>
-    /// 判定接口（含全部基接口）是否声明了满足条件的同名方法（按<b>名字 + 签名谓词</b>匹配）。
+    /// 判定接口（含全部基接口）是否声明了满足条件的同名方法（按名字 + 签名谓词匹配）。
     /// </summary>
     /// <param name="methodName">方法名。</param>
     /// <param name="predicate">签名判定谓词。</param>

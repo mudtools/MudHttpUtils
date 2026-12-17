@@ -8,61 +8,41 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 应用管理器诊断钩子（B4）。
+/// 应用管理器诊断委托的进程级出口。
 /// </summary>
 /// <remarks>
-/// <para>
-/// Abstractions 层无日志依赖，使用 <c>internal static Action</c> 可注入委托作为诊断出口。
-/// 默认为 null（静默）；由 Client 层在启动时通过 DI 挂接 <c>ILogger</c>。
-/// </para>
-/// <para>
-/// <b>AM2-14（所有者判定）</b>：本类是<b>进程级静态槽</b>，同一进程内多个容器各自接线时会互相覆盖，
-/// 且先释放的容器无法把槽位还原给仍在运行的容器。因此接线方必须提供 <c>owner</c>，
-/// 释放时只清空<b>自己写的那份</b>（<see cref="Unwire"/>）—— 避免"先死容器清掉存活容器的日志出口"。
-/// </para>
-/// <para>
-/// 典型挂接方式见 <c>AppManagerDiagnosticsWiring</c>（Client 层）。
-/// </para>
+/// Abstractions 层无日志依赖，诊断经这些可注入委托输出，默认静默（<c>null</c>）。
+/// 本类是进程级静态槽：同一进程内多个容器接线时后接线者覆盖前者，释放时仅清空自己的槽位，故接线方须提供 owner 判定归属。
 /// </remarks>
 internal static class AppManagerDiagnostics
 {
-    /// <summary>当前接线所有者（用于释放时的归属判定）。默认 <c>null</c>（未接线）。</summary>
+    /// <summary>当前接线所有者，未接线时为 <c>null</c>。</summary>
     internal static object? Owner { get; private set; }
 
     /// <summary>
-    /// 订阅者异常诊断委托。默认 null（静默）。
+    /// 订阅者异常诊断委托，默认 <c>null</c>（静默）。
     /// </summary>
-    /// <remarks>
-    /// 委托签名为 <c>(Exception exception, string appKey, AppConfigurationChangeType changeType)</c>：
-    /// 第一个参数为订阅者抛出的异常，第二个为触发变更的应用标识（已安全过滤），第三个为变更类型。
-    /// </remarks>
+    /// <remarks>参数依次为订阅者抛出的异常、触发变更的应用标识（已安全过滤）与变更类型。</remarks>
     internal static Action<Exception, string, AppConfigurationChangeType>? SubscriberFailed { get; set; }
 
     /// <summary>
-    /// 外部标识反查索引登记时发现<b>映射歧义</b>（同名键 + 同值被两个不同 appKey 声明）的诊断委托。
-    /// 默认 null（静默）。
+    /// 外部标识映射歧义的诊断委托，默认 <c>null</c>（静默）。
     /// </summary>
-    /// <remarks>
-    /// 委托签名为 <c>(string externalIdKey, string? externalIdValue, string incomingAppKey, string existingAppKey)</c>。
-    /// 歧义项按 fail-closed 处理：该键的反查一律返回 <c>false</c>（宁可不可查，不可查错）。
-    /// </remarks>
+    /// <remarks>参数依次为标识键、标识值、登记方 appKey 与已占用该值的 appKey；歧义键的反查一律返回失败。</remarks>
     internal static Action<string, string?, string, string>? ExternalIdConflict { get; set; }
 
     /// <summary>
-    /// 延迟释放旧上下文失败时的诊断委托（AM2-10）。默认 null（静默）。
+    /// 延迟释放旧上下文失败的诊断委托，默认 <c>null</c>（静默）。
     /// </summary>
-    /// <remarks>
-    /// 委托签名为 <c>(Exception exception, string appKey)</c>。释放失败被吞是<b>有意为之</b>
-    /// （不能把已提交的配置变更表现为失败），但必须可观测。
-    /// </remarks>
+    /// <remarks>释放失败不上抛（配置变更已提交），但会经本委托上报。</remarks>
     internal static Action<Exception, string>? ContextDisposeFailed { get; set; }
 
-    /// <summary>登记当前接线所有者（覆盖式：后接线者成为 owner）。</summary>
+    /// <summary>登记接线所有者，后接线者成为所有者。</summary>
     /// <param name="owner">接线所有者实例。</param>
     internal static void Wire(object owner) => Owner = owner;
 
     /// <summary>
-    /// 注销接线：<b>仅当 <paramref name="owner"/> 仍是当前所有者</b>时清空全部槽位。
+    /// 注销接线：仅当 <paramref name="owner"/> 仍是当前所有者时清空全部槽位。
     /// </summary>
     /// <param name="owner">请求注销的所有者实例。</param>
     /// <returns>实际执行了清空返回 <c>true</c>；所有者不匹配（已被他人接管）返回 <c>false</c>。</returns>

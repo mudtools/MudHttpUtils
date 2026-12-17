@@ -9,17 +9,17 @@ namespace Mud.HttpUtils;
 
 /// <summary>
 /// 用户维度 CAS 的统一入口与回退路径 —— 能力探测（<see cref="IUserTokenStoreCompareExchange"/>）
-/// 优先，未实现时按「读取 → 明文比较 → 写入/删除」<b>非原子</b>回退（与
+/// 优先，未实现时按「读取 → 明文比较 → 写入/删除」非原子回退（与
 /// <see cref="TokenStorePurgeExtensions.PurgeAppTokensAsync"/> 的能力探测模式同构）。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>调用形态（两类静态类型均可）</b>：<c>store.CompareExchangeAccessTokenAsync(userId, tokenType, expected, newValue, ttl)</c> ——
+/// 调用形态（两类静态类型均可）：<c>store.CompareExchangeAccessTokenAsync(userId, tokenType, expected, newValue, ttl)</c> ——
 /// 静态类型为实现类（且实现能力接口）时直接命中实例方法（原子）；静态类型为 <see cref="IUserTokenStore"/>
 /// 时命中本扩展（内部探测能力接口，命中则委托其原子实现，未命中走非原子回退）。
 /// </para>
 /// <para>
-/// <b>回退路径的显式代价</b>：读取与写入之间存在竞态窗口（并发轮换可能双写/漏删）——
+/// 回退路径的显式代价：读取与写入之间存在竞态窗口（并发轮换可能双写/漏删）——
 /// 这是「存储未提供原子原语」时的最佳可得语义；对原子性有硬要求的下游应为其 store 实现
 /// <see cref="IUserTokenStoreCompareExchange"/>。
 /// </para>

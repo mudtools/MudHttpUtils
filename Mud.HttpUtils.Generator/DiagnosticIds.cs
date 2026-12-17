@@ -6,25 +6,12 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 诊断 ID 的单一事实来源（纯字符串常量，无任何 Roslyn 依赖）。
+/// 诊断 ID 的唯一来源。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 本文件是「源码共享」文件，被两处编译：
-/// <list type="number">
-///   <item>由 <c>Mud.HttpUtils.Generator</c> 直接编译，供 <c>Diagnostics</c> 中的诊断描述符引用；</item>
-///   <item>由 <c>Mud.HttpUtils.CodeFixes</c> 通过 <c>&lt;Compile Include="…" Link="…"/&gt;</c> 链接编译，
-///         供各 <c>CodeFixProvider</c> 的 <c>FixableDiagnosticIds</c> 引用。</item>
-/// </list>
-/// </para>
-/// <para>
-/// 设计动机：代码修复器与生成器分属两个程序集（后者依赖 Microsoft.CodeAnalysis.CSharp.Workspaces，
-/// 不可与编译器扩展同程序集），此前只能以字面量字符串约定诊断 ID，ID 变更时两侧静默失配。
-/// 共享本文件后，ID 变更在两处编译期同时生效。
-/// </para>
-/// <para>
-/// 约束：本文件<b>不得</b>引入任何 Roslyn 命名空间引用——它会参与编译引用
-/// Workspaces 的程序集，任何 Roslyn 依赖都会破坏该程序集的加载隔离。
+/// 纯字符串常量，不引用任何 Roslyn 命名空间：本文件被 Generator 直接编译，也被 CodeFixes 以 Compile Include
+/// 链接编译，两侧共用同一份 ID。无 Roslyn 依赖是加载隔离的前提，不得引入。
 /// </para>
 /// </remarks>
 internal static class DiagnosticIds
@@ -37,7 +24,7 @@ internal static class DiagnosticIds
     /// <summary>HTTPCLIENT007：HttpClient 与 TokenManage 互斥。</summary>
     public const string HttpClientAndTokenManagerMutuallyExclusive = "HTTPCLIENT007";
 
-    /// <summary>HTTPCLIENT033：同一编译 ≥2 个 [HttpClientApi] 接口时提示命名客户端绑定脱节（G7-04a）。</summary>
+    /// <summary>HTTPCLIENT033：同一编译含两个及以上接口时命名客户端绑定脱节。</summary>
     public const string HttpClientNamedClientBindingMismatch = "HTTPCLIENT033";
 
     /// <summary>HTTPCLIENT034：[Cache(VaryByUser=true)] 但接口无用户身份来源，键退化为 user:anonymous。</summary>

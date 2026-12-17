@@ -94,7 +94,7 @@ public interface IHttpRequestExecutor
     /// <summary>
     /// 下载大文件到指定路径，支持方法级弹性策略编排（Retry/CircuitBreaker/Timeout）。
     /// 基于 <paramref name="executionDescriptor"/> 的错误处理（含 <see cref="ExecutionDescriptor.Response"/>）。
-    /// <b>Cache 对文件下载语义不适用</b>（<c>HTTPCLIENT030</c> 已阻止 [Cache] 与文件下载组合），
+    /// Cache 对文件下载语义不适用（<c>HTTPCLIENT030</c> 已阻止 [Cache] 与文件下载组合），
     /// 故编排时仅应用弹性策略。
     /// </summary>
     /// <param name="request">HTTP 请求消息。</param>
@@ -125,7 +125,7 @@ public interface IHttpRequestExecutor
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>流式返回的异步枚举。</returns>
     /// <remarks>
-    /// <b>Native AOT 注意</b>：此重载使用开放泛型 JSON 反序列化，AOT 场景下须确保 <typeparamref name="TElement"/> 已在
+    /// Native AOT 注意：此重载使用开放泛型 JSON 反序列化，AOT 场景下须确保 <typeparamref name="TElement"/> 已在
     /// <c>JsonSerializerContext</c> 中声明。推荐使用 AOT 安全重载。
     /// </remarks>
     IAsyncEnumerable<TElement> SendAsAsyncEnumerable<TElement>(

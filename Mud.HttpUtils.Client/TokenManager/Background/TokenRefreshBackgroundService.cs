@@ -14,10 +14,13 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌主动刷新后台服务，定期检查并刷新即将过期的令牌。
-/// 实现 <see cref="ITokenRefreshBackgroundService"/> 接口，兼容 netstandard2.0。
-/// 支持注册多个令牌管理器，逐一刷新所有已注册的令牌。
+/// 用 Timer 定时刷新令牌（netstandard2.0 可用）。
 /// </summary>
+/// <remarks>
+/// 配置在构造期快照，运行期修改不生效；Timer 触发时经重入闸保证同一时刻只有一个刷新编排运行。
+/// <see cref="Dispose"/> 会取消在途刷新的 HTTP 调用；<see cref="IsStopped"/> 为 true 时可用 <see cref="RestartAsync"/> 恢复调度。
+/// 实例线程安全。
+/// </remarks>
 public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundService, IDisposable
 {
     private readonly ConcurrentDictionary<string, ITokenManager> _tokenManagers = new(StringComparer.OrdinalIgnoreCase);
@@ -27,17 +30,17 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
     private readonly TimeSpan _retryDelay;
     private readonly TokenRefreshLoopState _loopState = new();
     // 释放取消通道 —— Dispose 时取消在途刷新的 HTTP 调用（优雅关闭拖尾）。
-    // Token 于构造期一次性捕获：回调读取的是已捕获的 CancellationToken 值，
-    // 即使 CTS 已 Dispose 也不会因访问 .Token 抛 ObjectDisposedException（消除竞态窗口）。
+    // Token 于构造期一次性捕获：回调读取已捕获的 CancellationToken 值，
+    // 即使 CTS 已 Dispose 也不会因访问 .Token 抛 ObjectDisposedException。
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposeToken;
-    // SR-L3（P3.6，D14）：Timer 交换加锁；_timer 读取处 Volatile.Read。
+    // Timer 交换加锁；_timer 读取处用 Volatile.Read。
     private readonly object _timerLock = new();
     private Timer? _timer;
-    private int _running; // TK-11）重入闸：同一时刻只允许一个刷新编排在运行
+    private int _running; // 重入闸：同一时刻只允许一个刷新编排在运行
     private bool _disposed;
 
-    // L-9：主动停止（StopOnError / MaxConsecutiveFailures）后的可观测与恢复通道。
+    // 主动停止（StopOnError / MaxConsecutiveFailures）后的可观测与恢复通道。
     private readonly SemaphoreSlim _restartGate = new(1, 1);
     private volatile bool _stopped;
 
@@ -49,9 +52,8 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
     /// 初始化 TokenRefreshBackgroundService 实例。
     /// </summary>
     /// <remarks>
-    /// TMX-19（P0）：internal —— 容器默认构造选择要求「唯一公共构造」，
-    /// 多个公共构造会使 DI 解析抛 "The following constructors are ambiguous"。
-    /// 外部直接 <c>new</c> 场景请使用唯一公共构造（<see cref="TokenRefreshBackgroundService(IOptions{TokenRefreshBackgroundOptions}, ILogger{TokenRefreshBackgroundService}?)"/>）。
+    /// internal：容器要求唯一公共构造，多个公共构造会使 DI 解析抛「构造不明确」异常。
+    /// 外部直接 <c>new</c> 请使用 IOptions 重载。
     /// </remarks>
     /// <param name="options">后台刷新配置选项。</param>
     /// <param name="logger">日志记录器（可选）。</param>
@@ -81,9 +83,9 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
     }
 
     /// <summary>
-    /// 初始化 TokenRefreshBackgroundService 实例，绑定单个令牌管理器（向后兼容）。
+    /// 初始化实例，绑定单个令牌管理器。
     /// </summary>
-    /// <remarks>P0）：internal，理由见 <see cref="TokenRefreshBackgroundService(TokenRefreshBackgroundOptions?, ILogger{TokenRefreshBackgroundService}?)"/>。</remarks>
+    /// <remarks>internal，理由见唯一公共构造的说明。</remarks>
     /// <param name="tokenManager">令牌管理器。</param>
     /// <param name="options">后台刷新配置选项。</param>
     /// <param name="logger">日志记录器（可选）。</param>
@@ -98,9 +100,9 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
     }
 
     /// <summary>
-    /// 初始化 TokenRefreshBackgroundService 实例，绑定单个令牌管理器（向后兼容）。
+    /// 初始化实例，绑定单个令牌管理器并使用 IOptions 配置。
     /// </summary>
-    /// <remarks>P0）：internal，理由见 <see cref="TokenRefreshBackgroundService(TokenRefreshBackgroundOptions?, ILogger{TokenRefreshBackgroundService}?)"/>。</remarks>
+    /// <remarks>internal，理由见唯一公共构造的说明。</remarks>
     /// <param name="tokenManager">令牌管理器。</param>
     /// <param name="options">后台刷新配置选项（IOptions 模式）。</param>
     /// <param name="logger">日志记录器（可选）。</param>
@@ -118,8 +120,7 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
         if (tokenManager == null)
             throw new ArgumentNullException(nameof(tokenManager));
 
-        // SR-M4（P3.2，D14）注册守卫统一：经 TokenRefreshHelper.TryRegisterTokenManager 单一实现，
-        // 与 TokenRefreshHostedService（net6+）同源，消除 ns2.0 / net6+ 双实现行为漂移。
+        // 注册守卫统一走 TokenRefreshHelper，保证两个目标框架的后台服务行为一致。
         TokenRefreshHelper.TryRegisterTokenManager(_tokenManagers, tokenManager, name, _logger);
     }
 
@@ -142,8 +143,8 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
             MudHttpClientLog.TokenRefreshNoManagersRegistered(_logger);
         }
 
-        // P1.6（TK-11）StartAsync 幂等：先停止旧 Timer 再创建新 Timer，避免重复启动导致多 Timer 并发刷新
-        // SR-L3（P3.6，D14）Timer 交换加锁：并发 StartAsync 下双 Timer 交换竞态（读旧引用/泄漏）消除。
+        // StartAsync 幂等：先停止旧 Timer 再创建新 Timer，避免多 Timer 并发刷新。
+        // Timer 交换在锁内完成，避免并发 StartAsync 读到旧引用或泄漏 Timer。
         lock (_timerLock)
         {
             var oldTimer = _timer;
@@ -205,9 +206,8 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
 
     private async void RefreshTokenCallback(object? state)
     {
-        // P1.6（TK-11）重入闸：Timer 可能在上一轮刷新尚未结束时再次触发，
-        // 通过 Interlocked.CompareExchange 保证同一时刻只有一个刷新编排在运行，
-        // 避免共享令牌被并发刷新或刷新风暴。
+        // 重入闸：Timer 可能在上一轮刷新尚未结束时再次触发，
+        // 用 Interlocked.CompareExchange 保证同一时刻只有一个刷新编排在运行。
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
             return;
 
@@ -222,7 +222,7 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
             {
                 // 置位 IsStopped，使运维侧可探测"已停止调度"并可通过 RestartAsync 恢复。
                 _stopped = true;
-                // SR-L3：回调读 Timer 引用经 Volatile.Read（锁外安全读）
+                // 锁外读 Timer 引用须经 Volatile.Read
                 Volatile.Read(ref _timer)?.Change(Timeout.Infinite, Timeout.Infinite);
             }
         }
@@ -251,9 +251,8 @@ public sealed class TokenRefreshBackgroundService : ITokenRefreshBackgroundServi
             return;
 
         _disposed = true;
-        // M7-HC-04：顺序为 置位 → Cancel（取消在途刷新的 HTTP 调用）→ 停表 → Dispose CTS。
-        // Cancel 先于 CTS.Dispose：在途回调持有的 _disposeToken（构造期捕获）在 CTS 释放后
-        // 读取 IsCancellationRequested 仍安全；若反序则取消信号丢失，拖尾请求无法被中断。
+        // 顺序为 置位 → Cancel（取消在途刷新的 HTTP 调用）→ 停表 → Dispose CTS。
+        // Cancel 先于 CTS.Dispose：在途回调持有的 _disposeToken 在 CTS 释放后读取仍安全。
         _disposeCts.Cancel();
         lock (_timerLock)
         {

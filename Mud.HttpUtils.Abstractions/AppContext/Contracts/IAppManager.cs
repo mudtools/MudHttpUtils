@@ -12,11 +12,11 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <typeparam name="TAppContext">应用上下文的类型，必须实现 <see cref="IMudAppContext"/> 接口。</typeparam>
 /// <remarks>
-/// <para><b>appKey 大小写语义</b>：<c>appKey</c> <b>区分大小写</b> ——
+/// <para>appKey 大小写语义：<c>appKey</c> 区分大小写 ——
 /// <c>"Tenant"</c> 与 <c>"tenant"</c> 视为两个不同应用。默认实现内部使用序数语义的字典，
-/// <see cref="AppKey.IsValid"/> 也<b>不做</b>任何大小写归一化。宿主注册与查询必须使用完全一致的文本。</para>
+/// <see cref="AppKey.IsValid"/> 也不做任何大小写归一化。宿主注册与查询必须使用完全一致的文本。</para>
 /// <para>异常消息中回显 appKey 时必须经 <see cref="AppKey.ToSafeText"/>（截断到 128 字符 + 控制字符替换为
-/// <c>_</c>），该文本<b>仅</b>用于日志/异常，<b>不得</b>用于查找。</para>
+/// <c>_</c>），该文本仅用于日志/异常，不得用于查找。</para>
 /// </remarks>
 public interface IAppManager<TAppContext>
     where TAppContext : IMudAppContext

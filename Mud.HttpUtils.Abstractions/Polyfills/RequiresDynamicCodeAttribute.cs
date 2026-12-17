@@ -5,22 +5,14 @@
 //  不得利用本项目从事危害国家安全、扰乱社会秩序、侵犯他人合法权益等法律法规禁止的活动！任何基于本项目开发而产生的一切法律纠纷和责任，我们不承担任何责任！
 // -----------------------------------------------------------------------
 
-// [BC-29] guard 修正：RequiresDynamicCodeAttribute 自 **.NET 7** 起 in-box
-// （实测 net7.0 编译中 System.Runtime, Version=7.0.0.0 已包含该类型；.NET 5/.NET 6 不包含）。
-// 原 guard !NET8_0_OR_GREATER 会让 netstandard2.0 / net6.0 资产在 .NET 7 下游下重复定义该类型：
-// 下游一旦在自身代码中标注 [RequiresDynamicCode]，编译器即报
-//   error CS0433: 类型"RequiresDynamicCodeAttribute"同时存在于 Mud.HttpUtils.Abstractions 和 System.Runtime
-// （net6.0 且自备同名 polyfill 的下游则退化为 CS0436 告警）。
-// guard 锚点规则：必须对齐该 API 的 in-box 首个 TFM（.NET 7），而非仓库当前最低 TFM。
+// guard 锚点：对齐该 API 的 in-box 首个 TFM（.NET 7）。锚点过宽会让 netstandard2.0 / net6.0 资产
+// 在 .NET 7 及以上的下游重复定义该类型，下游标注时即报 CS0433。
 #if !NET7_0_OR_GREATER
 // ReSharper disable once CheckNamespace
 namespace System.Diagnostics.CodeAnalysis;
 
 /// <summary>Polyfill: 标记需要运行时代码生成的成员。</summary>
-/// <remarks>
-/// TMX-20（P1）：public —— polyfill 的意义在于让 <b>下游消费方</b> 在缺少 BCL 类型的 TFM
-/// （netstandard2.0/net6.0）上也能应用 AOT 标注；internal 会使下游标注直接 CS0122。
-/// </remarks>
+/// <remarks>设为 public：下游需在缺少 BCL 类型的 TFM 上也能应用 AOT 标注，internal 会使标注直接 CS0122。</remarks>
 [ExcludeFromCodeCoverage]
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Constructor | AttributeTargets.Method, Inherited = false)]
 public sealed class RequiresDynamicCodeAttribute : Attribute

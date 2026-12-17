@@ -5,30 +5,28 @@
 // 不得利用本项目从事危害国家安全、扰乱社会秩序、侵犯他人合法权益等法律法规禁止的活动！任何基于本项目开发而产生的一切法律纠纷和责任，我们不承担任何责任！
 // -----------------------------------------------------------------------
 
-// 纯移动拆分（自 TokenRecoveryExecutor.cs 按职责拆出：令牌刷新策略）。
+// 令牌刷新策略相关成员（自 TokenRecoveryExecutor 按职责拆分）。
 
 namespace Mud.HttpUtils;
 
 public partial class TokenRecoveryExecutor
 {
     /// <summary>
-    /// TMR-04/执行令牌刷新，使用 ConcurrentDictionary 去重，确保同一时间窗口内多个 401 只触发一次刷新。
-    /// 去重键含 scope（I1/长度前缀单射编码，见 <see cref="BuildTenantScopedDedupKey(string, string)"/>），
-    /// 避免同管理器不同 scope 的并发 401 被合并。
-    /// FIX-10：去重键增加 AppKey 维度（前缀），避免多租户同 managerKey 的 401 恢复被错误合并。
-    /// 刷新完成后结果在 RefreshDedupWindowSeconds 窗口内保留，窗口内后续 401 直接复用结果。
+    /// 按去重键刷新租户令牌，同一窗口内的多个 401 只触发一次刷新。
     /// </summary>
+    /// <remarks>
+    /// 去重键含管理器键、AppKey 与应用维度作用域，避免不同作用域或不同租户的并发 401 被合并；
+    /// 结果在 <see cref="TokenRecoveryOptions.RefreshDedupWindowSeconds"/> 窗口内复用，<paramref name="forceRefresh"/> 跳过已完成结果。
+    /// 等待可取消且有硬预算，工厂入参只受硬预算约束。
+    /// </remarks>
     private Task<string?> RefreshTokenWithDedupAsync(
     string managerKey, ITokenManager credentialManager, string[]? scopes, CancellationToken cancellationToken, bool forceRefresh = false)
     {
         var scopeKey = scopes is { Length: > 0 } ? ScopeKeyBuilder.Build(scopes) : ScopeKeyBuilder.DefaultKey;
         var dedupKey = BuildTenantScopedDedupKey(managerKey, scopeKey);
 
-        // 去重与有界收敛统一委托 RefreshDedupTable。
-        // 刷新工厂本身即为共享任务（不再经 TaskCompletionSource 转发），
-        // 因此失败时不存在"无人 await 的任务"，根除未观察任务异常。
-        // M6-HC-23：forceRefresh=true（恢复循环第 2..N 轮）跳过窗口内的已完成结果，避免复用已被拒绝的令牌。
-        // I3：等待可取消 + 硬预算；工厂入参为共享刷新的 CT（仅受硬预算约束，取消隔离语义保持）。
+        // 去重与有界收敛统一委托 RefreshDedupTable：刷新工厂本身即共享任务，失败时不存在无人 await 的任务。
+        // forceRefresh 跳过窗口内已完成结果，避免复用已被拒绝的令牌。
         return GetOrRefreshWithBudgetAsync(
         _credentialRefreshTasks,
         dedupKey,
@@ -38,8 +36,7 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// I3：统一的"提交去重刷新"入口 —— 计算硬预算、注入调用方 CT，并把
-    /// <see cref="TimeoutException"/> 转为可观测日志后上抛（由恢复循环按刷新失败处理）。
+    /// 提交一次去重刷新：计算硬预算、注入调用方取消令牌，并把超时转为可观测日志后上抛。
     /// </summary>
     private async Task<string?> GetOrRefreshWithBudgetAsync(
     RefreshDedupTable table,
@@ -68,8 +65,8 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// I3：解析等待硬预算。显式配置 &gt; 0 时采用之，否则取
-    /// <see cref="TokenRecoveryOptions.RefreshTimeoutSeconds"/> + 5s 余量（保证协作式超时先于硬墙钟生效）。
+    /// 解析等待硬预算：显式配置大于 0 时采用，否则取 <see cref="TokenRecoveryOptions.RefreshTimeoutSeconds"/> 加 5 秒余量，
+    /// 使协作式超时先于硬预算生效。
     /// </summary>
     private TimeSpan ResolveRefreshWaitHardTimeout()
     {
@@ -91,10 +88,10 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 按 TokenRecoveryContext.TokenManagerKey 解析本次恢复应使用的租户令牌管理器。
-    /// 注册表缺席 / 键为空 / 解析失败 → 回退构造注入实例（解析失败记 Warning，不 fail-fast——
-    /// 生成器默认键场景的 401 恢复可用性优先）。解析在恢复循环外完成一次，失效+刷新+重试全链路复用。
+    /// 按请求上下文中的管理器键解析本次恢复要使用的租户令牌管理器。
     /// </summary>
+    /// <remarks>
+    /// 注册表缺失、键为空或解析失败时回退构造注入的实例；解析与守卫在恢复循环外完成一次，全链路复用。</remarks>
     private ITokenManager? ResolveManager(TokenRecoveryContext? ctx)
     {
         var key = ctx?.TokenManagerKey;
@@ -111,9 +108,8 @@ public partial class TokenRecoveryExecutor
             return TryEnforceTenantBinding(_tokenManager) ? _tokenManager : null;
         }
 
-        // 命中：先做租户绑定守卫，再交给失效+刷新+重试全链路。
-        // 注册表是宿主级扁平命名空间，两个应用注册同名管理器时 Resolve 可能返回**另一个租户**的实例；
-        // 守卫在此 fail-closed（返回 null → 恢复流程按失败处理 → 返回真实 401）。
+        // 命中后先做租户绑定守卫再进入恢复链路：注册表是宿主级扁平命名空间，
+        // 同名管理器可能属于其他租户，守卫在此 fail-closed。
         return TryEnforceTenantBinding(resolved) ? resolved : null;
     }
 
@@ -123,33 +119,11 @@ public partial class TokenRecoveryExecutor
     /// <param name="manager">本次恢复将要使用的令牌管理器。</param>
     /// <returns><c>true</c> = 允许使用该管理器；<c>false</c> = 被守卫拒绝（已记结构化告警，调用方应返回真实 401）。</returns>
     /// <remarks>
-    /// <para>
-    /// 与 <c>DefaultTokenProvider</c> 中的守卫同语义（bind-once）：管理器实例一旦绑定到某个 appKey，
-    /// 后续以其它 appKey 使用即被拒绝。
-    /// </para>
-    /// <para>
-    /// 此前守卫**仅在令牌获取路径**执行，恢复路径可绕过 —— 当宿主使用<b>扁平</b>
-    /// <see cref="ITokenManagerRegistry"/> 且两个应用注册了同名 key 时，
-    /// 应用 A 的 401 可能触发应用 B 的令牌被失效/刷新（凭据错配 / 跨租户越权）。
-    /// </para>
-    /// <para>
-    /// 跳过条件（与既有行为一致，不引入新的误报）：
-    /// ① <paramref name="manager"/> 非 <see cref="TokenManagerBase"/> 派生类；
-    /// ② 未注入 <see cref="IAppContextHolder"/>（无 DI / 第三方宿主自建执行器时）；
-    /// ③ 当前无应用上下文（<c>Current?.AppKey</c> 为空）且 <c>MudMultiTenantOptions.MissingContextPolicy = FallbackToDefaultApp</c>；
-    /// ④ 管理器覆写 <c>EnforceTenantBinding = false</c>（合法共享凭据设计）。
-    /// </para>
-    /// <para>
-    /// FIX-09（EL-9）：已注入 <see cref="IAppContextHolder"/> 但当前无应用上下文时，改读 <see cref="MudMultiTenantOptions.MissingContextPolicy"/> 决策：
-    /// • <see cref="MissingAppContextPolicy.Reject"/>（默认）：fail-closed，返回 <c>false</c>，恢复流程返回真实 401；
-    /// • <see cref="MissingAppContextPolicy.FallbackToDefaultApp"/>：维持旧行为，跳过守卫（<c>return true</c>）。
-    /// 注意：未注入 <see cref="IAppContextHolder"/>（无 DI / 第三方宿主自建执行器）时不读策略，始终跳过守卫——
-    /// 该场景不涉及多租户，守卫无意义。
-    /// </para>
-    /// <para>
-    /// 拒绝时**不向调用方抛异常**：与其余恢复失败分支保持一致（D3 —— 返回服务端真实 401），
-    /// 仅记录结构化告警（<c>TenantBindingRejected</c>，EventId 162）。
-    /// </para>
+    /// 绑定一次即固定：管理器实例绑定到某个 appKey 后，以其它 appKey 使用即被拒绝。
+    /// 恢复路径同样执行该守卫，否则扁平注册表下应用 A 的 401 可能失效或刷新应用 B 的令牌（凭据错配）。
+    /// 跳过条件：管理器非 <see cref="TokenManagerBase"/> 派生、未注入 <see cref="IAppContextHolder"/>、
+    /// 无当前上下文且策略为 <see cref="MissingAppContextPolicy.FallbackToDefaultApp"/>、管理器覆写为不强制绑定。
+    /// 拒绝时不抛异常，只记结构化告警，调用方按恢复失败返回真实 401。
     /// </remarks>
     private bool TryEnforceTenantBinding(ITokenManager manager)
     {
@@ -159,14 +133,12 @@ public partial class TokenRecoveryExecutor
         var appKey = _appContextHolder?.Current?.AppKey;
         if (string.IsNullOrEmpty(appKey))
         {
-            // FIX-09（EL-9）：已注入 IAppContextHolder 但当前无应用上下文时，改读 MudMultiTenantOptions 决策。
-            // 未注入 IAppContextHolder 时（_appContextHolder == null）：跳过守卫——该场景不涉及多租户。
+            // 无当前应用上下文：未注入持有器时跳过守卫；已注入时按策略决定拒绝还是回退默认应用。
             if (_appContextHolder == null)
                 return true;
 
             // 已注入但上下文缺失：读策略。
-            // Reject（默认）：fail-closed — 拒绝恢复，返回真实 401。
-            // FallbackToDefaultApp：维持旧行为 — 跳过守卫，允许恢复。
+            // 无上下文时按策略处理：Reject（默认）拒绝恢复，FallbackToDefaultApp 跳过守卫。
             var policy = _multiTenantOptions?.MissingContextPolicy ?? MissingAppContextPolicy.Reject;
             if (policy == MissingAppContextPolicy.Reject)
             {
@@ -194,10 +166,12 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// SR-M6（P2.4，D9）用户级恢复的管理器解析：与 <see cref="ResolveManager"/> 同语义，但要求
-    /// 解析结果实现 <see cref="IUserTokenManager"/>——解析失败或解析到非用户管理器（租户实例）时
-    /// 一律回退构造注入实例并记 Warning（绝不用租户管理器执行用户级恢复，凭据错配防线）。
+    /// 解析用户级恢复要使用的用户令牌管理器。
     /// </summary>
+    /// <remarks>
+    /// 与 <see cref="ResolveManager"/> 同语义，但要求解析结果实现 <see cref="IUserTokenManager"/>；
+    /// 解析失败或解析到租户实例时回退构造注入实例并记 Warning，绝不用租户管理器执行用户级恢复。
+    /// </remarks>
     private IUserTokenManager? ResolveUserManager(TokenRecoveryContext? ctx)
     {
         var injected = _userTokenManager!; // 调用点已保证非空（isUserTokenRecovery 分支）
@@ -219,21 +193,18 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 以取消隔离方式执行租户令牌刷新：刷新操作自身不受调用方 CT 影响，仅受"刷新超时"约束。
-    /// 按 recoveryContext.Scopes 失效和刷新（不再恒走默认作用域）。
+    /// 以取消隔离方式执行租户令牌刷新：仅受刷新超时约束，不受调用方取消影响；按上下文中的作用域失效与刷新。
     /// </summary>
     /// <param name="tokenManager">经注册表解析的管理器（解析失败时为构造注入实例）。</param>
     /// <param name="scopes">恢复上下文中的作用域集合，为空时走默认作用域。</param>
     /// <param name="cancellationToken">
-    /// I3：去重表注入的<b>共享刷新</b>取消令牌 —— 仅受硬预算约束，不等价于任一调用方的 CT
-    /// （单方取消不中止共享刷新）；与协作式超时 <see cref="TokenRecoveryOptions.RefreshTimeoutSeconds"/>
-    /// 合并后使超时能真正中断底层刷新（消除原实现的"死参数"）。
+    /// 去重表注入的共享刷新取消令牌，仅受硬预算约束，不等价于任一调用方的取消；
+    /// 与 <see cref="TokenRecoveryOptions.RefreshTimeoutSeconds"/> 合并后使超时能中断底层刷新。
     /// </param>
     private async Task<string?> RefreshCredentialWithIsolationAsync(
     ITokenManager tokenManager, string[]? scopes, CancellationToken cancellationToken = default)
     {
-        // I2：覆盖"失效 + 刷新"全程 —— 刷新期间发出的 HTTP 请求由执行器入口短路，
-        // 防止令牌端点 401 重新进入恢复并 await 自身（永久死锁，§3.1）。
+        // 覆盖「失效 + 刷新」全程：刷新期间发出的请求由执行器入口短路，防止令牌端点 401 重新进入恢复并等待自身。
         using var refreshScope = TokenRefreshAmbient.Enter();
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -242,9 +213,8 @@ public partial class TokenRecoveryExecutor
 
         try
         {
-            // TR-02：优先走"仅清访问令牌"（internal 入口），保留 refresh_token 以支持自愈——
-            // 整条 InvalidateTokenAsync 会把 refresh_token 一并销毁，迫使恢复降级为 client_credentials
-            // 或重新授权。非 TokenManagerBase 派生实现退化为既有整条失效（记 Warning，行为与历史一致）。
+            // 优先只清访问令牌，保留 refresh_token 以支持自愈；整条失效会让恢复降级为重新授权。
+            // 非基类实现退化为整条失效并记 Warning。
             if (tokenManager is TokenManagerBase baseManager)
             {
                 baseManager.InvalidateCachedAccessToken(scopes);
@@ -266,20 +236,18 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// TMR-05/执行用户令牌刷新，使用 ConcurrentDictionary 按 userId + scope 去重。
-    /// 去重键含 scope：managerKey + "\u001F" + userId + "\u001F" + scopeKey。
-    /// FIX-10：去重键增加 AppKey 维度（前缀），避免多租户同 managerKey 的用户令牌 401 恢复被错误合并。
-    /// 刷新完成后结果在 RefreshDedupWindowSeconds 窗口内保留，窗口内后续 401 直接复用结果。
+    /// 按去重键刷新用户令牌，键含管理器键、AppKey、userId 与作用域。
     /// </summary>
+    /// <remarks>
+    /// 结果在 <see cref="TokenRecoveryOptions.RefreshDedupWindowSeconds"/> 窗口内复用；
+    /// 含 userId 的高基数键受去重表条目上限约束。</remarks>
     private Task<string?> RefreshUserTokenWithDedupAsync(
     string managerKey, string userId, IUserTokenManager userTokenManager, string[]? scopes, CancellationToken cancellationToken, bool forceRefresh = false)
     {
         var scopeKey = scopes is { Length: > 0 } ? ScopeKeyBuilder.Build(scopes) : ScopeKeyBuilder.DefaultKey;
         var dedupKey = BuildTenantScopedDedupKey(managerKey, userId, scopeKey);
 
-        // 同租户级路径，统一委托 RefreshDedupTable（含 userId 的高基数键受条目上限约束）。
-        // forceRefresh 语义与租户级路径一致。
-        // I3：等待可取消 + 硬预算，与租户级路径同一入口。
+        // 与租户级路径共用去重入口（含 userId 的高基数键受条目上限约束），forceRefresh 语义一致。
         return GetOrRefreshWithBudgetAsync(
         _userRefreshTasks,
         dedupKey,
@@ -290,16 +258,10 @@ public partial class TokenRecoveryExecutor
 
     /// <summary>
     /// 构建含 AppKey 维度的去重键。
-    /// 在多租户场景中，两个不同 App 使用同一个 managerKey（如默认键场景）时，
-    /// 若去重键不含 AppKey，它们的 401 恢复会被合并为一次刷新——但不同租户的令牌不同，
-    /// 合并刷新会导致一个租户拿到另一个租户的令牌（跨租户越权）。
     /// </summary>
     /// <remarks>
-    /// <b>I1</b>：改为 <see cref="CompositeKey"/> 长度前缀编码 —— 原实现
-    /// <c>appKey + "\u001F" + managerKey + ["\u001F" + userId] + "\u001F" + scopeKey</c> 中
-    /// <c>managerKey</c> / <c>userId</c> 均为<b>中间层可灌入的不可信输入</b>（见本类 <c>:287</c> 注释），
-    /// 内嵌 U+001F 即可与其它分段组合制造碰撞 → 复用他人刷新结果（B11）。
-    /// AppKey 为空时使用固定占位符 <c>"_no_tenant"</c>（单租户/无 DI 场景的旧行为等价）。
+    /// 去重键必须区分租户：不同应用可能使用同一管理器键，合并刷新会让一个租户拿到另一个租户的令牌。
+    /// 分段采用长度前缀编码，避免分段内嵌分隔符造成碰撞；AppKey 为空时使用固定占位符。
     /// </remarks>
     private string BuildTenantScopedDedupKey(string managerKey, string scopeKey)
     {
@@ -308,9 +270,9 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 构建含 AppKey 维度的用户令牌去重键（含 userId）。
-    /// I1：长度前缀编码，杜绝 managerKey / userId 内嵌分隔符造成的跨管理器/跨用户错配。
+    /// 构建含 AppKey 维度与 userId 的用户令牌去重键。
     /// </summary>
+    /// <remarks>长度前缀编码，避免分段内嵌分隔符造成跨管理器或跨用户的错配。</remarks>
     private string BuildTenantScopedDedupKey(string managerKey, string userId, string scopeKey)
     {
         var appKey = _appContextHolder?.Current?.AppKey;
@@ -319,17 +281,16 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 以取消隔离方式执行用户令牌刷新：刷新操作自身不受调用方 CT 影响，仅受"刷新超时"约束。
-    /// TMR-05：按 scopes 精准失效（不淆空全部作用域），非基类实现降级为 RemoveTokenAsync + Warning。
+    /// 以取消隔离方式执行用户令牌刷新：仅受刷新超时约束，按 scopes 精准失效。
     /// </summary>
     /// <param name="userId">用户标识。</param>
-    /// 经注册表解析的用户管理器（解析失败时为构造注入实例）。</param>
+    /// <param name="userTokenManager">经注册表解析的用户管理器（解析失败时为构造注入实例）。</param>
     /// <param name="scopes">恢复上下文中的作用域集合。</param>
-    /// <param name="cancellationToken">I3：去重表注入的共享刷新取消令牌（语义同租户级路径）。</param>
+    /// <param name="cancellationToken">去重表注入的共享刷新取消令牌（语义同租户级路径）。</param>
     private async Task<string?> RefreshUserTokenWithIsolationAsync(
     string userId, IUserTokenManager userTokenManager, string[]? scopes, CancellationToken cancellationToken = default)
     {
-        // I2：覆盖"失效 + 刷新"全程（用户级路径与租户级路径对称）。
+        // 覆盖「失效 + 刷新」全程，与租户级路径对称。
         using var refreshScope = TokenRefreshAmbient.Enter();
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -338,9 +299,8 @@ public partial class TokenRecoveryExecutor
 
         try
         {
-            // 精准失效——基类实现走 scoped 虚方法，非基类降级为整用户清除 + Warning
-            // TR-02（用户级）：优先走"仅清访问令牌字段"（internal 入口，保留 RefreshToken 支持自愈，
-            // 且不触发派生类对 InvalidateUserTokenAsync 的覆写副作用——401 恢复不应撤销 IdP 侧凭据）。
+            // 精准失效：基类实现走 scoped 入口，仅清访问令牌字段以保留 RefreshToken 支持自愈；
+            // 非基类降级为整用户清除并记 Warning。
             if (userTokenManager is UserTokenManagerBase baseManager)
             {
                 baseManager.InvalidateCachedUserAccessToken(userId, scopes);

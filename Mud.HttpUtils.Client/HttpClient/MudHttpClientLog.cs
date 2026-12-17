@@ -7,13 +7,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// Resilience / Token / Cache 模块的 LoggerMessage 日志定义。
-/// </summary>
+/// <summary>定义库内各模块的日志与事件 ID。</summary>
 /// <remarks>
-/// <para>.NET 6+ 使用 <c>[LoggerMessage]</c> 源生成器（零分配、级别短路）；</para>
-/// <para>netstandard2.0 fallback 到 <c>LoggerMessage.Define</c>（同样零分配，但需要在运行时构建委托）。</para>
-/// <para>EventId 规划（纠偏为实际分配）：1-50 EnhancedHttpClient（已分配）；51-100 预留；101-120 Resilience；121-130 Cache；131-156 TokenManager（已分配，含 150-156）；157-165 SR 轮 Token 安全修复（157 TokenRecoveryBodyNotRecoverable、158 RefreshTokenRejected、159 PublicClientAuthUsed、160 TokenManagerUnresolved、161 UserTokenIdentityMismatch）；162-165 租户/作用域/退避（162 TenantBindingRejected、163 DefaultScopeRefreshFallbackUsed、164 UserRefreshBackoffActive、165 TokenManagerSkippedNoBackgroundRefresh）；166 RequestBodySerializationFastPathFallback（去重后落点）；167 AppResilienceCacheFull；168 SsrfGuidance；169 RetrySkippedNonReplayable（M5-HC-05）；170 PolicyCacheFull（M5-HC-06）；171-176 MT 轮（171 TokenRecoveryRedirectDetected、172 EmptyAppManagerAutoRegistered、173 MudHttpClientsSectionMissing、174 ClientNameCaseFallbackUsed、176 MudHttpClientNameCaseCollision；175 已随 BC-30 三成员移除而释放）；177-178 TR 轮（177 UserTokenScopeInvalidationFallback、178 AccessTokenInvalidationFallback）；179 未占用（预留）；180 MissingAppContextRejected；181-182 TMX 轮（181 TokenRefreshSuppressed、182 TokenCacheSerializationFailed，由原 170/171 迁移至此以消除撞号）；183 未占用（曾拟用于 TokenRefreshReturnedSameToken，最终改采 forceRefresh 方案未占用）；184-185 WX 轮（184 TokenRecoveryTriggeredByDetector、185 TokenInvalidationDetectionFailed，errcode 令牌失效恢复）；186-195 TMX 轮（令牌管理缺陷修复方案 2.1.0；186 TokenRecoverySkippedDuringRefresh、187 TokenRefreshWaitTimeout，其余预留）；196 TokenStoreAutoBridged（ITokenStore 自动桥接落地）；197 TokenStoreReadThroughFailed（令牌存储桥接器读穿透失败按未命中降级）；198 SsrfStrictModeWithoutAllowlist（SSRF 严格模式下空白名单启动提示）；199 ClientConfigRebuildRequired（配置变更涉及注册期固化项的生效方式提示）。</para>
+/// EventId 与日志级别属对外契约，下游过滤规则依赖其稳定性。区间分配：1-50 EnhancedHttpClient，
+/// 101-120 Resilience，121-130 Cache，131-199 TokenManager 与令牌恢复；新事件只能占用未分配区间。
 /// </remarks>
 internal static partial class MudHttpClientLog
 {

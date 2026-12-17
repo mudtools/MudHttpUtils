@@ -8,44 +8,17 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数、方法、接口或属性作为 HTTP 请求头（Header）。
+/// 标注参数、方法、接口或属性为请求头。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数、接口、方法或接口属性上，指示将参数或属性值添加为 HTTP 请求头。支持自定义请求头名称、值和替换模式。
-/// 可以在方法级别应用多次以添加多个固定请求头。
-/// </para>
-/// <para>
-/// 当应用于接口属性时，生成的实现类将包含对应的可读写属性，属性值会作为请求头应用于接口的所有方法。
-/// 这与接口级固定 Header（使用构造函数指定值）不同——属性级 Header 的值在运行时动态设置。
-/// </para>
+/// 参数级取参数值，方法级与接口级添加固定请求头，接口属性级由实现类的属性值动态提供。
+/// 可重复标注以添加多个请求头。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 参数作为请求头
 /// [Get("/api/users")]
 /// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Header("X-API-Key")] string apiKey);
-/// 
-/// // 方法级别添加固定请求头
-/// [Get("/api/users")]
-/// [Header("Accept", "application/json")]
-/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync();
-/// 
-/// // 使用别名和替换模式
-/// [Post("/api/data")]
-/// Task SendDataAsync([Header("Authorization", Replace = true)] string auth);
-/// 
-/// // 接口属性作为动态请求头
-/// [HttpClientApi]
-/// public interface IUserApi
-/// {
-///     [Header("X-Tenant-Id")]
-///     string TenantId { get; set; }
-/// 
-///     [Get("/api/users")]
-///     Task&lt;List&lt;User&gt;&gt; GetUsersAsync();
-/// }
-/// </code>
+///
+/// [Header("Accept", "application/json")] Task&lt;List&lt;User&gt;&gt; ListAsync();
 /// </example>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Interface | AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = true)]
 public sealed class HeaderAttribute : Attribute
@@ -110,26 +83,14 @@ public sealed class HeaderAttribute : Attribute
     public bool Replace { get; set; }
 
     /// <summary>
-    /// 获取或设置格式化字符串，用于格式化请求头值。
+    /// 获取或设置请求头值的格式化字符串。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 支持以下格式化方式：
-    /// <list type="bullet">
-    /// <item>如果格式包含 {0}，则使用 string.Format 格式化</item>
-    /// <item>如果参数实现 IFormattable，则调用 ToString(format, CultureInfo.InvariantCulture)</item>
-    /// <item>否则调用 ToString()</item>
-    /// </list>
-    /// </para>
+    /// 含占位符时按 <c>string.Format</c> 处理；值实现 <c>IFormattable</c> 时按其格式说明符处理，否则调用 <c>ToString</c>。
     /// </remarks>
     /// <example>
-    /// <code>
-    /// // GUID 格式化
-    /// [Header("X-Request-Id", FormatString = "N")]
-    /// 
-    /// // 日期格式化
-    /// [Header("X-Timestamp", FormatString = "yyyy-MM-ddTHH:mm:ssZ")]
-    /// </code>
+    /// [Get("/api/ping")]
+    /// Task PingAsync([Header("X-Request-Id", FormatString = "N")] Guid requestId);
     /// </example>
     public string? FormatString { get; set; }
 

@@ -8,18 +8,14 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记方法为 HTTP PUT 请求。
+/// 标注方法为 HTTP PUT 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 PUT 请求的 API 方法。PUT 请求通常用于更新或替换资源，可以包含请求体。
-/// </para>
+/// PUT 用于更新或替换资源，可携带请求体。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Put("/api/users/{id}")]
 /// Task&lt;User&gt; UpdateUserAsync(int id, [Body] User user);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class PutAttribute : HttpMethodAttribute

@@ -14,46 +14,23 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// Mud.HttpUtils 接口规范诊断分析器。
+/// 报告接口规范问题 MUD001 与 MUD002。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 检查规则：
-/// <list type="bullet">
-///   <item><b>MUD001</b>：[HttpClientApi] 接口方法缺少 HTTP 方法特性（[IgnoreGenerator] 标记的接口/方法豁免）</item>
-///   <item><b>MUD002</b>：[HttpClientApi] 接口方法返回类型不受生成器支持
-///        （仅异步形态：Task/Task&lt;T&gt;/ValueTask/ValueTask&lt;T&gt;/IAsyncEnumerable&lt;T&gt;，
-///        见 <see cref="ReturnTypeSupport"/>，与生成器共用同一判定）</item>
-/// </list>
-/// </para>
-/// <para>
-/// 与生成器的一致性（本分析器已并入 Mud.HttpUtils.Generator 程序集）：
-/// <list type="bullet">
-///   <item>HTTP 方法特性判定复用 <see cref="MethodAnalyzer.FindHttpMethodAttributeFromAttributes(ImmutableArray{AttributeData})"/>
-///         与 <see cref="HttpClientGeneratorConstants.SupportedHttpMethods"/>，
-///         即只接受已知 HTTP 方法特性名（Get/Post/Put/Delete/Patch/Head/Options 及其 <c>*Attribute</c> 别名）。
-///         <b>例外说明</b>：继承 <c>Mud.HttpUtils.Attributes.HttpMethodAttribute</c> 的自定义特性<i>不</i>被接受 ——
-///         生成器由「特性名」推导 HTTP 动词并发射 <c>HttpMethod.&lt;Verb&gt;</c>，自定义特性名无法映射到合法动词
-///         （生成代码会 CS0117），故该写法本就不受支持；MUD001 如实报告比生成一段运行期才抛异常的占位实现更有价值。</item>
-///   <item><c>[IgnoreGenerator]</c> 判定复用 <see cref="GeneratorAttributeFilters"/>，
-///         与生成器的「接口级忽略 = 完全不介入 / 方法级忽略 = 跳过该方法」语义严格一致。</item>
-///   <item>[HttpClientApi] 特性名集合复用 <see cref="HttpClientGeneratorConstants.HttpClientApiAttributeNames"/>。</item>
-/// </list>
+/// MUD001 报告接口方法缺少 HTTP 方法特性（[IgnoreGenerator] 豁免），MUD002 报告返回类型不受生成器支持。
+/// 特性与忽略判定复用生成器同一实现，只接受已知 HTTP 方法特性名，自定义 HttpMethodAttribute 派生特性不被接受。
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public class MudHttpInterfaceAnalyzer : DiagnosticAnalyzer
 {
     /// <summary>
-    /// [F9 修复] 判断返回类型是否为生成器支持的形态。
+    /// 判定返回类型是否为生成器支持的形态。
     /// </summary>
     /// <remarks>
-    /// 判定逻辑<b>不再在本分析器内重复实现</b>，统一委托给 <see cref="ReturnTypeSupport.IsSupported"/> ——
-    /// 生成器（<c>MethodGenerator</c>）与 MUD002 必须给出完全相同的答案：
-    /// 若生成器判「不支持」而本分析器判「支持」，生成器会发射占位实现且无诊断陪跑，
-    /// 编译期错误被静默降级为运行期异常；反之则是误报阻断。
     /// <para>
-    /// 对应关系：本规则即生成器「能为该方法发射 <c>async</c> 方法体」的充要条件。
+    /// 委托 <see cref="ReturnTypeSupport.IsSupported"/>；与生成器判定不一致会导致占位实现无诊断，或误报阻断。
     /// </para>
     /// </remarks>
     private static bool IsGeneratorSupportedReturnType(ITypeSymbol returnType)

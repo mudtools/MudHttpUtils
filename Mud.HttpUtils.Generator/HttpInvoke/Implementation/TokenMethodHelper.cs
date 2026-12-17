@@ -17,25 +17,15 @@ internal static class TokenMethodHelper
     }
 
     /// <summary>
-    /// 解析「令牌头名」（· 单一事实源）。
+    /// 解析令牌请求头名称。
     /// </summary>
     /// <param name="methodInfo">方法分析结果。</param>
-    /// <returns>令牌头名；无法解析时返回 <c>null</c>（由调用方按场景回退 <c>Authorization</c>）。</returns>
+    /// <returns>令牌头名；无法解析时返回 null，由调用方回退 Authorization。</returns>
     /// <remarks>
     /// <para>
-    /// <b>规则（与令牌注入路径完全同源）</b>：
-    /// ① 仅 <c>Header</c> / <c>ApiKey</c> 模式消费 <c>Name</c>（其余模式的 <c>Name</c> 语义不是头名：
-    /// <c>Query</c> 是查询参数名、<c>Cookie</c> 是 Cookie 名、<c>BasicAuth</c> 由 <c>Scheme</c> 决定、
-    /// <c>Path</c> 是 URL 占位符名）；
-    /// ② 名称取<b>有效级</b>（方法级 <c>[Token(Name)]</c> &gt; 接口级）；
-    /// ③ 兼容遗留标记：接口级 <c>[Header("Authorization")]</c> 会被
-    /// <c>MethodAnalyzer.AnalyzeInterfaceAttributes</c> 记为伪属性 <c>"Header:{name}"</c>，作为回退来源。
-    /// </para>
-    /// <para>
-    /// <b>为何必须共享</b>：本规则此前在 <c>RequestBuilder</c>（令牌注入）与 <c>HeaderParameterBinder</c>
-    /// （参数绑定）各有一份，后者还额外把 <c>Name</c> 与 Scheme 字面量（<c>"Bearer"</c>/<c>"Basic"</c>）比对，
-    /// 导致分支不可达、头名落回参数名（服务端取不到令牌 ⇒ 401）。抽出本方法后两处不可能再漂移，
-    /// 并由 <c>EffectiveTokenFieldUsageGuardTests</c> 阻止「绕过本方法直读接口级字段」的回归。
+    /// 仅 Header 与 ApiKey 模式消费 Name（Query、Cookie、Path 模式中 Name 另有语义），
+    /// 取值按方法级优先于接口级，接口级 Header 特性作为回退来源。令牌注入与参数绑定必须共用本方法，
+    /// 否则两处口径漂移会让服务端取不到令牌。
     /// </para>
     /// </remarks>
     public static string? GetTokenHeaderName(MethodAnalysisResult methodInfo)

@@ -8,24 +8,10 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 客户端身份接缝：为缓存 / 弹性作用域键提供「客户端维度」。
+/// 为缓存与弹性作用域键提供客户端维度的可选接缝。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 新增独立接口而非给 <see cref="IBaseHttpClient"/> 追加成员：netstandard2.0 消费面没有默认接口成员，
-/// 给既有接口加抽象成员会破坏所有外部实现方。本接口由执行器以模式匹配（<c>as</c>）探测，
-/// 实现方缺省时缓存键退化为历史格式（<c>{appKey}␟{CacheKey}</c>），零行为漂移。
-/// </para>
-/// <para>
-/// Client 程序集的抽象客户端基类（<c>EnhancedHttpClient</c>）的既有 virtual 属性 <c>ClientName</c>
-/// 天然满足本契约（命名客户端返回注册名，其余返回 <c>null</c>），客户端侧无需新增成员。
-/// </para>
-/// <para>
-/// 动因：<see cref="IHttpResponseCache"/> 为进程级单例，而缓存键此前只携带应用维度。
-/// HttpClient 模式（以及任何不切换应用上下文的装配，含 <see cref="IAppHttpClientFactory{TAppContext}"/>
-/// 产出的每应用客户端）下应用维度恒为 <c>"default"</c>，不同客户端（不同 BaseAddress / 凭据）
-/// 的同方法同参请求会命中同一键 ⇒ 跨客户端串缓存。
-/// </para>
+/// 执行器按引用探测本接口；未实现时缓存键只含应用维度，不同客户端对同方法同参的请求会共用缓存条目。实现 <see cref="ClientName"/> 可避免跨客户端串缓存。
 /// </remarks>
 public interface IHttpClientIdentity
 {

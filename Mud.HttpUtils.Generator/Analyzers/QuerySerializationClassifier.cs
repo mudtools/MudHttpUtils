@@ -11,29 +11,13 @@ using Microsoft.CodeAnalysis;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// 查询参数类型的序列化判定器（单一事实源）。
+/// 判定查询参数类型是否走 JSON 序列化。
 /// </summary>
 /// <remarks>
 /// <para>
-/// AOT005 分析器与查询参数生成器对"某类型在 <c>[Query]</c> / <c>[QueryMap]</c> 下是否走 JSON 序列化"
-/// 必须使用同一判定，否则会再次分叉出误报/漏报（历史上 AOT005 对字典、泛型集合、
-/// <c>IQueryParameter</c> 实现均产生误报）。
-/// </para>
-/// <para>判定顺序：</para>
-/// <list type="number">
-/// <item>简单类型 / 枚举 / <c>Nullable&lt;简单&gt;</c> → 不涉及 JSON（<c>ToString()</c>）。</item>
-/// <item>数组 / 泛型集合 / 字典 → 不涉及 JSON（逐元素 / 逐键值格式化）。</item>
-/// <item>实现 <c>Mud.HttpUtils.IQueryParameter</c> → 不涉及 JSON（<c>ToQueryParameters()</c>）。</item>
-/// <item>其余复杂类型 → 走 JSON（<c>_contentSerializer.Serialize&lt;T&gt;</c>）→ 需要 Context 覆盖。</item>
-/// </list>
-/// <para>
-/// 已知限制：<c>object</c> 被视作简单类型（与生成器 <c>TypeDetectionHelper.IsSimpleType</c> 对齐），
-/// 因此 <c>[Query] object</c> 不报 AOT005。
-/// </para>
-/// <para>
-/// [P2-3] 契约锁定：本方法与 <c>TypeDetectionHelper.IsSimpleType</c> 的判定一致性由
-/// <c>QuerySerializationClassifierContractTests.IsSimple_ParityBetweenClassifierAndTypeDetectionHelper</c> 锁定。
-/// 新增简单类型时须同步两处判定，否则契约测试变红。
+/// AOT005 与查询参数生成器共用本判定：简单类型、枚举、集合、字典与 IQueryParameter 实现均不走 JSON，
+/// 其余复杂类型走 JSON 因而需要 Context 覆盖。与 <see cref="TypeDetectionHelper.IsSimpleType"/> 的一致性
+/// 由契约测试锁定，新增简单类型须同步两处。
 /// </para>
 /// </remarks>
 internal static class QuerySerializationClassifier

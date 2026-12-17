@@ -10,16 +10,10 @@ using System.Text.Json.Serialization;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 增强型HTTP客户端的配置选项。
-/// </summary>
+/// <summary>配置增强型 HTTP 客户端。</summary>
 /// <remarks>
-/// <para>此类封装了 <see cref="EnhancedHttpClient"/> 的所有可配置参数,避免构造函数参数过多的问题。</para>
-/// <para>后续新增配置项只需在此类中添加属性即可,无需修改构造函数签名。</para>
-/// <para><b>注意</b>：此类包含接口和委托类型属性（如 <see cref="ILogger"/>、<see cref="IHttpRequestInterceptor"/>），
-/// 无法通过 <c>IConfiguration</c> 绑定。仅供编程式配置使用，由 <c>CreateEnhancedClient</c> 通过 DI 注入赋值。</para>
-/// <para><see cref="AllowCustomBaseUrls"/> 属性的值在通过 <c>AddMudHttpClientsFromConfiguration</c> 注册时，
-/// 会被 <see cref="MudHttpClientOptions.AllowCustomBaseUrls"/> 的值覆盖（参见 <c>CreateEnhancedClient</c> 实现）。</para>
+/// 含接口与委托类型属性，无法从配置绑定，仅供编程式配置；经配置注册时
+/// <see cref="AllowCustomBaseUrls"/> 会被 <see cref="MudHttpClientOptions.AllowCustomBaseUrls"/> 覆盖。
 /// </remarks>
 public sealed class EnhancedHttpClientOptions : IEnhancedClientConfig
 {
@@ -55,24 +49,11 @@ public sealed class EnhancedHttpClientOptions : IEnhancedClientConfig
     /// </remarks>
     public IAppAccessAuthorizer? AppAccessAuthorizer { get; set; }
 
-    /// <summary>
-    /// 获取或设置 URL 验证器（SSRF 白名单校验）。
-    /// </summary>
-    /// <value>默认为 <c>null</c>：回落进程级静态门面 <see cref="UrlValidator"/>（无 DI 路径行为不变）。</value>
+    /// <summary>获取或设置 URL 校验器。</summary>
+    /// <value>默认为 <c>null</c>，回落进程级静态门面 <see cref="UrlValidator"/>。</value>
     /// <remarks>
-    /// <para>
-    /// <b>AM2-02</b>：此前 <see cref="EnhancedHttpClient"/> 的主校验链路<b>直接调用</b>静态
-    /// <see cref="UrlValidator"/>，导致宿主注册的容器级 <see cref="IUrlValidator"/> 实现<b>从未生效</b>
-    /// （<c>UrlValidator.Instance</c> 是既无写入也无读取的死字段）。本属性是该依赖的唯一注入点。
-    /// </para>
-    /// <para>
-    /// DI 路径由 <c>CreateEnhancedClient</c> 从容器回填 <c>sp.GetService&lt;IUrlValidator&gt;()</c>；
-    /// 无 DI 路径保持 <c>null</c> ⇒ 逐位复用静态门面，行为零漂移。
-    /// </para>
-    /// <para>
-    /// <b>维护约束</b>：本类新增可写属性时，必须同步更新 <see cref="Clone"/> 与
-    /// <c>EnhancedHttpClientOptionsCloner</c>（后者对 DI 解析面属性刻意不拷贝）。
-    /// </para>
+    /// 容器注册的 <see cref="IUrlValidator"/> 实现经 DI 路径回填到本属性，是替换默认校验策略的唯一入口。
+    /// 自定义白名单或按租户隔离校验时应注册实现。
     /// </remarks>
     public IUrlValidator? UrlValidator { get; set; }
 
@@ -105,19 +86,11 @@ public sealed class EnhancedHttpClientOptions : IEnhancedClientConfig
     /// <value>默认为 <c>null</c>（不执行擦除）。</value>
     public IExceptionRedactor? ExceptionRedactor { get; set; }
 
-    /// <summary>
-    /// 获取或设置错误响应体最大读取字符数（防止恶意/超大错误响应导致 OOM）。
-    /// </summary>
-    /// <value>默认为 <c>null</c>（使用默认值 10240 字符）。设为 <c>0</c> 或负数表示不限制。</value>
+    /// <summary>获取或设置错误响应体最大读取字符数。</summary>
+    /// <value>默认为 <c>null</c>（按 10240 字符处理）；<c>0</c> 或负数表示不限制。</value>
     /// <remarks>
-    /// <para>
-    /// 上限在<b>读取阶段</b>生效（限量读取），无论响应是否携带 <c>Content-Length</c> 均不会超读；
-    /// 截断的内容末尾带 <c>...[已截断]</c> 标记。
-    /// </para>
-    /// <para>
-    /// 该上限同时约束 <see cref="CaptureRequestContent"/> 开启时捕获的请求体长度。
-    /// 与生成代码路径（<c>DefaultHttpRequestExecutor</c>）行为一致。
-    /// </para>
+    /// 上限在读取阶段生效，响应不带 Content-Length 时同样不会超读；截断内容末尾带标记。
+    /// 同时约束 <see cref="CaptureRequestContent"/> 捕获的请求体长度。
     /// </remarks>
     public int? MaxExceptionContentLength { get; set; }
 
@@ -136,40 +109,20 @@ public sealed class EnhancedHttpClientOptions : IEnhancedClientConfig
     /// <value>默认为 <see cref="UrlResolutionMode.Default"/>（向后兼容）。</value>
     public UrlResolutionMode UrlResolution { get; set; } = UrlResolutionMode.Default;
 
-    /// <summary>
-    /// 获取或设置成功响应体的最大字节数（可选守卫，N-2）。
-    /// </summary>
-    /// <value>默认为 <c>0</c>（不限制，保持反序列化/下载语义不变）。</value>
+    /// <summary>获取或设置成功响应体最大字节数。</summary>
+    /// <value>默认为 <c>0</c>（不限制）。</value>
     /// <remarks>
-    /// <para>
-    /// 设为正数后，成功响应体超过该字节数时抛出 <see cref="ApiRequestException"/>
-    /// （在读取阶段按 Content-Length 预判 + 读取过程校验，不缓冲超限内容）。
-    /// 用于防止异常大的响应导致 OOM。
-    /// </para>
-    /// <para>
-    /// 大文件下载请使用 <c>DownloadLargeAsync</c>（流式落盘），不受本守卫约束。
-    /// </para>
+    /// 设为正数后，响应体超限抛 <see cref="ApiRequestException"/>：按 Content-Length 预判并在读取过程中校验，不缓冲超限内容。
+    /// 大文件下载请用流式落盘接口，不受本守卫约束。
     /// </remarks>
     public long MaxSuccessResponseBytes { get; set; }
 
 #if NET6_0_OR_GREATER
-    /// <summary>
-    /// 获取或设置 HTTP 版本。
-    /// </summary>
-    /// <value>默认为 <c>null</c>（不干预请求版本，保持 <see cref="System.Net.Http.HttpRequestMessage"/> 的构造默认值 1.1）。</value>
+    /// <summary>获取或设置 HTTP 版本。</summary>
+    /// <value>默认为 <c>null</c>，不干预请求版本（构造默认 1.1）。</value>
     /// <remarks>
-    /// <para>
-    /// <b>v3.1）</b>：默认值由 <c>Version11</c> 调整为 <c>null</c>，与无 DI 路径的
-    /// <c>GeneratedClientOptions.HttpVersion</c>「未配置即不干预」语义对齐。该调整<b>不产生可观察行为差异</b>——
-    /// <see cref="System.Net.Http.HttpRequestMessage"/> 的 <c>Version</c> 构造默认值本就是 1.1。
-    /// </para>
-    /// <para>
-    /// <b>注意</b>：本库（<see cref="EnhancedHttpClient"/> 与 <c>DefaultHttpRequestExecutor</c>）均<b>自建</b>
-    /// <see cref="System.Net.Http.HttpRequestMessage"/> 后调用 <c>HttpClient.SendAsync</c>；
-    /// 而 <c>HttpClient.DefaultRequestVersion</c> / <c>DefaultVersionPolicy</c> 官方文档明确
-    /// <b>不适用于 <c>SendAsync</c></b>（仅作用于 <c>GetAsync</c>/<c>PostAsync</c> 等内部创建请求的便捷重载）。
-    /// 因此如需 HTTP/2、HTTP/3，请通过本属性显式配置。
-    /// </para>
+    /// 本库自建请求并调用 SendAsync，<see cref="HttpClient.DefaultRequestVersion"/> 不生效；
+    /// 需要 HTTP/2 或 HTTP/3 时须经本属性显式配置。
     /// </remarks>
     public Version? HttpVersion { get; set; }
 
@@ -191,60 +144,26 @@ public sealed class EnhancedHttpClientOptions : IEnhancedClientConfig
     public Dictionary<string, object?>? HttpRequestMessageOptions { get; set; }
 
 #if NET8_0_OR_GREATER
-    /// <summary>
-    /// Native AOT 下用于 JSON 源生成的类型解析器（JsonSerializerContext）。
-    /// </summary>
-    /// <value>
-    /// 消费方可通过此属性编程式注入 <see cref="JsonSerializerContext"/>，
-    /// 使 <see cref="EnhancedHttpClient"/> 内置 JSON 方法在 Native AOT 下使用源生成元数据。
-    /// 若不设置，将回退到通过 DI 注入的 <c>IOptions&lt;JsonSerializerOptions&gt;</c> 中的 <c>TypeInfoResolver</c>；
-    /// 二者皆无则退回反射（非 AOT 安全）。
-    /// </value>
+    /// <summary>获取或设置 Native AOT 用的 JSON 类型解析器。</summary>
+    /// <value>默认为 <c>null</c>；注入后内置 JSON 方法使用源生成元数据。</value>
     /// <remarks>
-    /// 此属性与 <c>IOptions&lt;JsonSerializerOptions&gt;</c> 二选一即可。
-    /// 优先级：<see cref="JsonTypeInfoResolver"/> → <c>IOptions&lt;JsonSerializerOptions&gt;.TypeInfoResolver</c> → 静态默认。
+    /// 与 DI 注入的 <see cref="Microsoft.Extensions.Options.IOptions{T}"/> 二选一即可；
+    /// 两者皆无则退回反射，此时不具备 AOT 与裁剪安全性。
     /// </remarks>
     public System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver? JsonTypeInfoResolver { get; set; }
 #endif
 
-    /// <summary>
-    /// B7：JSON 编码器（按客户端粒度覆盖）。为 <c>null</c> 时保持 STJ 默认转义（安全默认不变）。
-    /// </summary>
-    /// <value>默认为 <c>null</c>。</value>
+    /// <summary>获取或设置 JSON 编码器。</summary>
+    /// <value>默认为 <c>null</c>，沿用 STJ 默认转义。</value>
     /// <remarks>
-    /// <para>
-    /// 用于需要"非 ASCII 不被全转义"的场景（如微信部分接口要求中文原样传输）：
-    /// 设为 <see cref="System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping"/> 即可。
-    /// </para>
-    /// <para>
-    /// <b>优先级</b>：本属性（编程式、按客户端）→ 消费方 <c>IOptions&lt;JsonSerializerOptions&gt;.Encoder</c>（DI、全局）→ 库默认模板。
-    /// 二者区别：本属性可按客户端设置，不影响同进程内其它客户端；全局 <c>Configure&lt;JsonSerializerOptions&gt;</c> 会影响所有客户端。
-    /// </para>
-    /// <para>
-    /// <b>生效范围提示</b>：本属性经 <c>HttpContentSerializerFactory</c> 的合并链在<b>合并基座之后</b>写入，
-    /// 因此不会被消费方注入的 <c>JsonSerializerOptions</c> 反向覆盖。
-    /// 无 DI 路径（<c>GeneratedClientOptions</c> / 生成器执行器）是否接入本开关见方案文档的实施前核对清单。
-    /// </para>
+    /// 需要非 ASCII 原样传输时设为 <see cref="System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping"/>；
+    /// 本属性优先于 DI 注入的全局编码器，且只影响当前客户端。
     /// </remarks>
     public System.Text.Encodings.Web.JavaScriptEncoder? JsonEncoder { get; set; }
 
-    /// <summary>
-    /// F1：<b>全字段浅拷贝</b>（含 <see cref="Logger"/>、拦截器、<see cref="SensitiveDataMasker"/>、
-    /// <see cref="AppAccessAuthorizer"/> 等接口属性），供消费方在包装既有客户端时复制配置。
-    /// </summary>
-    /// <returns>新的 <see cref="EnhancedHttpClientOptions"/> 实例；集合/接口属性与原实例<b>共享同一引用</b>（浅拷贝）。</returns>
-    /// <remarks>
-    /// <para>
-    /// <b>与 internal <c>EnhancedHttpClientOptionsCloner.Clone</c> 刻意不同，勿混用</b>：
-    /// 后者的用途是 DI 路径的"每客户端独立实例"，因此<b>刻意不拷贝</b>那 5 个"由 DI 解析后覆盖"的属性
-    /// （见 <c>EnhancedHttpClientOptionsCloner</c> 的维护约束注释）。
-    /// 本方法的用途是消费方**复用既有配置**，必须<b>全字段</b>拷贝，故为独立实现。
-    /// </para>
-    /// <para>
-    /// <b>维护约束</b>：本类新增可写属性时，必须同步更新本方法<b>与</b>
-    /// <c>EnhancedHttpClientOptionsCloner</c>（并归入 <c>CFG01_Cloner_CoversAllWritableProperties</c> 的两份清单之一）。
-    /// </para>
-    /// </remarks>
+    /// <summary>创建含接口属性的浅拷贝。</summary>
+    /// <returns>新的选项实例；集合与接口属性与原实例共享引用。</returns>
+    /// <remarks>供消费方复用既有配置；DI 路径使用的内部克隆会跳过由 DI 解析覆盖的属性，两者勿混用。</remarks>
     public EnhancedHttpClientOptions Clone() => new()
     {
         // DI 解析面（Cloner 刻意不拷贝，本方法必须拷贝）

@@ -20,9 +20,9 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
 
     /// <inheritdoc/>
     /// <remarks>
-    /// [F2 修复] 本实现仅作**契约声明与测试靶点**（<c>TransitiveCodeGeneratorTests</c> 依赖它验证基类契约），
+    /// 本实现仅作**契约声明与测试靶点**（<c>TransitiveCodeGeneratorTests</c> 依赖它验证基类契约），
     /// **不是实现类生成文件的生效 using 源**——实现类生成文件使用
-    /// <see cref="GeneratedCodeConsts.ImplementationFileUsings"/>（单一事实源，审计 F2）。
+    /// <see cref="GeneratedCodeConsts.ImplementationFileUsings"/>（单一事实源）。
     /// 历史成因：本方法与 <c>ClassStructureGenerator</c> 的私有静态列表曾各自维护一份 using 列表，
     /// 三份分叉导致实现类缺 <c>System.Linq</c>/<c>System.Collections.Generic</c> 而编译失败。
     /// 请勿在子类中再次重写以"补全"实现类 using。
@@ -52,43 +52,17 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     #region Generator Initialization and Execution
 
     /// <summary>
-    /// 初始化源代码生成器
+    /// 注册增量生成管道。
     /// </summary>
-    /// <param name="context">初始化上下文</param>
+    /// <param name="context">初始化上下文。</param>
     /// <remarks>
     /// <para>
-    /// 增量管道设计说明：
-    /// 语义数据（SemanticModel、Compilation、AttributeData）由 <see cref="GeneratorAttributeSyntaxContext"/>
-    /// 在 transform 阶段一次性捕获，并打包为 <see cref="InterfaceModel"/>。该模型以接口声明的源文本作为指纹
-    /// （<see cref="InterfaceModel.Fingerprint"/>），通过 <c>WithComparer</c> 进行增量比较。
-    /// 当接口源文本未变化时，<c>RegisterSourceOutput</c> 不会被触发，从而避免无关文件编辑（如其他类型定义变更）
-    /// 导致的重复生成。
+    /// 语义数据在 transform 阶段一次捕获并打包为 <see cref="InterfaceModel"/>，以接口源文本指纹做增量比较，
+    /// 接口未变化时不触发输出。管道含逐接口与全局两个注册点：前者供单接口产物，后者供需要全量视野的产物；
+    /// 子类未重写某注册点即不产生该侧产物。
     /// </para>
     /// <para>
-    /// [Phase3 修复 4.2 / 审查 1.4] 双注册点设计：历史实现把管道末端 <c>.Collect()</c> 成整份接口数组再
-    /// <c>Combine</c> 为单一增量节点，任一接口变更都会让**全部**接口重新执行昂贵的
-    /// <c>MethodAnalyzer/RequestBuilder/MethodGenerator</c> 并 <c>AddSource</c>（IDE 输入卡顿）。
-    /// 现拆分为：
-    /// <list type="number">
-    ///   <item><b>逐接口注册点</b>（<see cref="ExecuteInterfaceGenerator"/>）：输入为
-    ///   <c>InterfaceModel</c> × 配置 × salt，每个接口以自身 <see cref="InterfaceModel"/> 为等价单元被
-    ///   Roslyn 缓存 —— 改 1 个接口只重跑 1 个接口；</item>
-    ///   <item><b>全局注册点</b>（<see cref="ExecuteGenerator"/>）：输入为 <c>Collect()</c> 后的全量数组，
-    ///   供需要全局视野的产物（DI 注册扩展方法等）使用。</item>
-    /// </list>
-    /// 未重写某个注册点的子类自动退化为无该侧产物（两个虚方法默认空实现）。
-    /// </para>
-    /// <para>
-    /// 相比早期将 <c>CompilationProvider</c> 纳入管道的方案，本设计消除了编译级粒度的重新执行：
-    /// 任意源文件编辑都会改变 Compilation，旧方案下即使目标接口未变也会重新生成。现方案下，
-    /// 仅当被标记的接口声明本身发生变化时才会触发生成。
-    /// </para>
-    /// <para>
-    /// 已接受的权衡：<see cref="InterfaceModel.Context"/> 中的 <see cref="SemanticModel"/> 和
-    /// <see cref="Compilation"/> 在指纹未变化时可能来自上一次编译。若依赖的其他文件发生语义变化
-    /// （如类型实现接口变更、被引用的 DTO 类型重命名），生成器不会重新执行。生成的代码可能引用
-    /// 过期的类型名称，导致编译错误。缓解措施：修改接口声明（如加空行再删除）强制触发重新生成，
-    /// 或通过 <c>build_property.ForceHttpGenerator=true</c> 强制重新生成（见 <see cref="InterfaceModel.BuildFingerprint"/>）。
+    /// 约束：指纹未变时语义模型可能来自上一次编译，依赖的其它文件语义变化需强制重新生成才会生效。
     /// </para>
     /// </remarks>
     public override void Initialize(IncrementalGeneratorInitializationContext context)
@@ -169,7 +143,7 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     /// <see cref="SemanticModel"/>（含 <see cref="Compilation"/>）。</param>
     /// <param name="context">源码生成上下文</param>
     /// <param name="configSnapshot">配置值快照（值相等增量输入，替代原引用型 Provider）。</param>
-    /// <param name="generationSalt">增量失效信号（F4/E-3）。仅用于强制重生成，不参与生成内容。</param>
+    /// <param name="generationSalt">增量失效信号。仅用于强制重生成，不参与生成内容。</param>
     /// <remarks>
     /// 默认空实现：仅产出全局产物（如 DI 注册扩展方法）的生成器无需重写本方法。
     /// 重写本方法的生成器应<strong>只</strong>产出与该接口一一对应的源文件，
@@ -190,7 +164,7 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     /// <see cref="InterfaceModel.Context"/> 携带 <see cref="SemanticModel"/>（含 <see cref="Compilation"/>）。</param>
     /// <param name="context">源码生成上下文</param>
     /// <param name="configSnapshot">配置值快照（值相等增量输入，替代原引用型 Provider）。</param>
-    /// <param name="generationSalt">增量失效信号（F4/E-3）。仅用于强制重生成，不参与生成内容。</param>
+    /// <param name="generationSalt">增量失效信号。仅用于强制重生成，不参与生成内容。</param>
     /// <remarks>
     /// 默认空实现：仅产出逐接口产物的生成器无需重写本方法。
     /// 注意本注册点的输入是 <c>Collect()</c> 后的整份数组，任一接口变化都会重跑——

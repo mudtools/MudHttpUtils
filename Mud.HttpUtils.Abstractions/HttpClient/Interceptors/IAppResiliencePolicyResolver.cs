@@ -8,31 +8,21 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 按应用解析弹性策略的解析器工厂接口。
+/// 按应用键解析弹性策略解析器的工厂。
 /// </summary>
 /// <remarks>
-/// 支持为不同应用配置不同的弹性策略（重试、超时、熔断）。
-/// 在多应用场景下，各应用可拥有独立的 <see cref="IResiliencePolicyResolver"/> 实例，
-/// 从而实现 per-app 弹性策略隔离。
-///
-/// 使用示例：
+/// 用于隔离各应用的重试、超时与熔断策略；实现需线程安全，未配置专属策略的应用返回 null，此时调用方回退到全局解析器。
+/// </remarks>
+/// <example>
 /// <code>
-/// public class MyService
+/// var resolver = appPolicyResolver.ResolveResolver(appKey);
+/// var wrapper = resolver?.ResolvePolicyWrapper&lt;string&gt;(options, requestTemplate);
+/// if (wrapper != null)
 /// {
-///     private readonly IAppResiliencePolicyResolver _appResolver;
-///
-///     public MyService(IAppResiliencePolicyResolver appResolver)
-///     {
-///         _appResolver = appResolver;
-///     }
-///
-///     public IResiliencePolicyResolver? GetResolverForApp(string appKey)
-///     {
-///         return _appResolver.ResolveResolver(appKey);
-///     }
+///     result = await wrapper(coreExecute, cancellationToken);
 /// }
 /// </code>
-/// </remarks>
+/// </example>
 public interface IAppResiliencePolicyResolver
 {
     /// <summary>

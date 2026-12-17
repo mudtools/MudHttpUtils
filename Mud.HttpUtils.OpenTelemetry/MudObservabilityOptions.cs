@@ -16,10 +16,8 @@ namespace Mud.HttpUtils.OpenTelemetry;
 /// Mud 可观测性共享选项。产品包通过显式映射（不做继承）填入本类型。
 /// </summary>
 /// <remarks>
-/// <para>本类型聚合三包共有的运行期开关与导出配置，由 <see cref="MudObservabilityBootstrap"/> 消费。</para>
-/// <para>禁 <c>required</c>（配置绑定源生成器以 <c>new T()</c> 构造，CS9035）。</para>
-/// <para>实现 <see cref="IValidateOptions{TOptions}"/> 仅为复用 <see cref="Validate"/> 方法签名，
-/// 不注册到 DI 管道（与既有 <c>MudHttpOpenTelemetryOptionsValidator</c> 的 决策一致）。</para>
+/// 聚合各产品包共有的运行期开关与导出配置，由 <see cref="MudObservabilityBootstrap"/> 消费。
+/// 不标记 required（配置绑定以无参构造创建实例）；校验方法单独调用，不接入选项管道。
 /// </remarks>
 public class MudObservabilityOptions : IValidateOptions<MudObservabilityOptions>
 {
@@ -48,16 +46,16 @@ public class MudObservabilityOptions : IValidateOptions<MudObservabilityOptions>
     /// <summary>OTLP 导出协议。默认 <c>Grpc</c>。</summary>
     public OtlpExportProtocol OtlpExportProtocol { get; set; } = OtlpExportProtocol.Grpc;
 
-    /// <summary>自定义 OTLP Headers（如认证头 <c>Authorization: Bearer &lt;token&gt;</c>）。为 <c>null</c> 或空则不设置。</summary>
+    /// <summary>自定义 OTLP 请求头（如认证头）。为 <c>null</c> 或空则不设置。</summary>
     public IDictionary<string, string>? OtlpHeaders { get; set; }
 
     /// <summary>是否将 OTLP 导出器的导出超时设为较短时间（5 秒）。默认 <c>false</c>。</summary>
     public bool UseShortExporterTimeout { get; set; }
 
-    /// <summary>OTLP 每批导出最大条目数。设为 <c>null</c> 使用 SDK 默认值。仅当 <c>&gt;0</c> 时生效。</summary>
+    /// <summary>OTLP 每批导出最大条目数。为 <c>null</c> 或不大于 0 时用 SDK 默认值。</summary>
     public int? ExportBatchSize { get; set; }
 
-    /// <summary>OTLP 批量导出间隔（毫秒）。设为 <c>null</c> 使用 SDK 默认值。仅当 <c>&gt;0</c> 时生效。</summary>
+    /// <summary>OTLP 批量导出间隔（毫秒）。为 <c>null</c> 或不大于 0 时用 SDK 默认值。</summary>
     public int? ExportIntervalMilliseconds { get; set; }
 
     /// <summary>服务名称，用于 OTel Resource 属性 <c>service.name</c>。空则回填贡献默认值。</summary>

@@ -11,7 +11,7 @@ namespace Mud.HttpUtils
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 请求体捕获（<c>CaptureRequestContent</c>）与诊断读取会在<b>发送前</b>先消耗一次请求体流；
+    /// 请求体捕获（<c>CaptureRequestContent</c>）与诊断读取会在发送前先消耗一次请求体流；
     /// 若内容不可重放，本次读取会耗尽底层一次性源流，导致随后发送的空/截断请求体（静默丢数据）。
     /// </para>
     /// <para>
@@ -26,7 +26,7 @@ namespace Mud.HttpUtils
     {
         /// <summary>
         /// <c>true</c> = 可安全读取（读取端 seek 复位重放，或内容自身可重序列化）；
-        /// <c>false</c> = 不可重放，读取端在捕获时应<b>跳过</b>该请求体以保护数据完整性。
+        /// <c>false</c> = 不可重放，读取端在捕获时应跳过该请求体以保护数据完整性。
         /// </summary>
         bool IsReplayable { get; }
     }

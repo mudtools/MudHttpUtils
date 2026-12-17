@@ -61,7 +61,7 @@ internal class ParameterInfo
     public bool IsValidated { get; set; }
 
     /// <summary>
-    /// [F14] 参数被生成器判定为不支持的原因（ref/out/in/params/指针等）。
+    /// 参数被生成器判定为不支持的原因（ref/out/in/params/指针等）。
     /// 非 null 时 MethodGenerator 报告 HTTPCLIENT004 并跳过该方法体生成。
     /// </summary>
     public string? UnsupportedReason { get; set; }

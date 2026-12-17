@@ -14,36 +14,24 @@ using System.Xml.Serialization;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// HTTP 请求执行器的默认实现。
-/// 统一处理响应反序列化、错误处理策略、加密解密等逻辑。
-/// 支持缓存和弹性策略的运行时编排。
-/// </summary>
+/// <summary>执行 HTTP 请求并处理响应。</summary>
 /// <remarks>
-/// 该实现是无状态的：<see cref="IBaseHttpClient"/> 实例通过方法参数逐次传递，
-/// 而非保存在构造函数中。这使得执行器可安全注册为 Singleton，
-/// 在多应用/多租户场景下不存在 TOCTOU 竞态风险。
-/// <para>
-/// 初始化 <see cref="DefaultHttpRequestExecutor"/>。
-/// </para>
-/// <para>
-/// net6.0+ 目标另有 <c>httpVersion</c> / <c>httpVersionPolicy</c> 两个可选参数（Phase 3 T3.4），
-/// 为 <c>null</c> 时使用 HttpClient 的默认版本与策略；netstandard2.0 目标不含这两个参数。
-/// </para>
+/// 无状态实现：客户端实例逐次由方法参数传入，可安全单例注册，多应用场景下无竞态。
+/// net6.0+ 另有 httpVersion 与 httpVersionPolicy 可选参数，为 null 时沿用 HttpClient 默认值。
 /// </remarks>
-/// <param name="logger">日志记录器。用于记录 HTTP 错误响应内容，便于排查远程 API 返回的错误详情。</param>
-/// <param name="cacheProvider">HTTP 响应缓存提供器（可选）。</param>
-/// <param name="resilienceResolver">全局弹性策略解析器（可选）。</param>
-/// <param name="appResilienceResolver">按应用解析弹性策略的解析器（可选）。优先于 <paramref name="resilienceResolver"/>。</param>
-/// <param name="appContextHolder">应用上下文持有器（可选）。用于在多应用场景下获取当前应用的 AppKey。</param>
-/// <param name="appManager">应用管理器（可选）。用于解析/回填应用上下文（如默认应用）。</param>
-/// <param name="contentSerializer">HTTP 内容序列化器（可选）。不提供时使用 <see cref="SystemTextJsonContentSerializer"/> 默认实现。</param>
-/// <param name="exceptionRedactor">异常擦除器（Phase 2 T2.1）。在异常抛出前擦除敏感数据，为 null 时不执行擦除。</param>
-/// <param name="maxExceptionContentLength">错误响应体最大读取字符数（Phase 2 T2.2）。为 null 时使用默认值 10240（<see cref="HttpExecutionConstants.DefaultMaxExceptionContentLength"/>）；设为 0 或负数表示不限制。读取阶段生效，防止恶意/超大响应导致 OOM。</param>
-/// <param name="captureRequestContent">是否在发送前捕获请求体字符串（Phase 2 T2.3）。为 true 时存入 <see cref="ApiException.RequestContent"/> 供调试，捕获长度同样受 <paramref name="maxExceptionContentLength"/> 约束。</param>
-/// <param name="maxSuccessResponseBytes">成功响应体最大字节数（可选守卫）。默认 0 = 不限制；设为正数后，成功响应体超过该字节数时抛 <see cref="ApiRequestException"/>（Content-Length 预判 + 守卫流读取阶段校验，不缓冲超限内容）。</param>
-/// <param name="sensitiveDataMasker">日志脱敏掩码器（可选）。为 null 时使用默认掩码策略（M2-#18）。</param>
-/// <param name="httpRequestMessageOptions">请求消息选项预设（Phase 3 T3.5）。为 null 时不预设。</param>
+/// <param name="logger">日志记录器。</param>
+/// <param name="cacheProvider">响应缓存提供器，可选。</param>
+/// <param name="resilienceResolver">全局弹性策略解析器，可选。</param>
+/// <param name="appResilienceResolver">按应用解析弹性策略，可选，优先于全局解析器。</param>
+/// <param name="appContextHolder">应用上下文持有器，可选。</param>
+/// <param name="appManager">应用管理器，可选，用于解析默认应用。</param>
+/// <param name="contentSerializer">内容序列化器，可选，默认使用 <see cref="SystemTextJsonContentSerializer"/>。</param>
+/// <param name="exceptionRedactor">异常擦除器，可选，为 null 时不擦除。</param>
+/// <param name="maxExceptionContentLength">错误响应体最大读取字符数，为 null 时按 10240 处理；<c>0</c> 或负数表示不限制。</param>
+/// <param name="captureRequestContent">是否在发送前捕获请求体，可选。</param>
+/// <param name="maxSuccessResponseBytes">成功响应体最大字节数，<c>0</c> 表示不限制。</param>
+/// <param name="sensitiveDataMasker">日志脱敏掩码器，可选。</param>
+/// <param name="httpRequestMessageOptions">请求消息选项预设，可选。</param>
 #pragma warning disable CS1573 // net6.0+ 专属参数 httpVersion / httpVersionPolicy 的说明见 <remarks>，无法逐 TFM 出具 <param> 标记
 public class DefaultHttpRequestExecutor(
  ILogger<DefaultHttpRequestExecutor> logger,
@@ -94,22 +82,12 @@ public class DefaultHttpRequestExecutor(
 #endif
     private readonly Dictionary<string, object?>? _httpRequestMessageOptions = httpRequestMessageOptions;
 
-    /// <summary>
-    /// 解析当前请求的应用维度键。优先级：<b>请求属性</b> → 环境上下文 → 默认应用。
-    /// </summary>
-    /// <param name="request">当前请求（生成代码在方法入口写入 appKey；为 <c>null</c> 时跳过第一级）。</param>
+    /// <summary>解析当前请求的应用键。</summary>
+    /// <param name="request">当前请求；为 <c>null</c> 时跳过请求属性这一级。</param>
     /// <returns>应用键；三级都不可得时返回 <c>null</c>。</returns>
     /// <remarks>
-    /// <para>
-    /// <b>AM2-12</b>：生成代码在<b>方法入口</b>捕获 <c>__appContext</c>，而本执行器此前在<b>执行期</b>
-    /// 重读 <c>holder.Current</c>。二者在"作用域提前释放 / 跨 <c>IAsyncEnumerable</c> 流式枚举"场景下不一致，
-    /// 导致 B 应用的响应被写入 A 应用的缓存维度与熔断作用域。现在生成代码把方法入口的 appKey 写进
-    /// 请求属性，本方法优先读取它 ⇒ 方法入口与执行期<b>同一个</b>应用维度。
-    /// </para>
-    /// <para>
-    /// <b>AM2-12（合并原 AM2-20）</b>：本方法是唯一解析点；<see cref="StampResilienceAppKey"/> 把结果
-    /// 写回请求属性，后续缓存键路径复用该值，每请求最多一次默认应用解析（原为 3 次）。
-    /// </para>
+    /// 优先级为请求属性、环境上下文、默认应用。请求属性由生成代码在方法入口写入，
+    /// 保证方法入口与执行期使用同一应用维度；本方法是唯一解析点，每请求最多解析一次默认应用。
     /// </remarks>
     private string? ResolveRequestAppKey(HttpRequestMessage? request)
     {
@@ -146,23 +124,9 @@ public class DefaultHttpRequestExecutor(
         return false;
     }
 
-    /// <summary>
-    /// 取注册表默认应用键；确实无默认应用时返回 <c>null</c> 并<b>每宿主告警一次</b>。
-    /// </summary>
+    /// <summary>取注册表的默认应用键。</summary>
     /// <remarks>
-    /// <para>
-    /// <b>AM2-05</b>：此前三处 `try { GetDefaultApp() } catch { }` 把任意异常（含默认应用配置损坏、
-    /// 并发移除、懒加载工厂故障）一并吞掉，请求静默退化到全局维度。
-    /// </para>
-    /// <para>
-    /// <b>为什么按"状态"而不是"异常类型"判定</b>：<c>GetDefaultApp()</c> 在默认键<b>非空</b>时会走
-    /// <c>TryMaterializeLazy</c> → <c>lazy.Value</c>，用户工厂抛出的 <c>InvalidOperationException</c>
-    /// 极为常见（"配置未就绪"）。若简单把 catch 收窄为 <c>catch (InvalidOperationException)</c>，
-    /// 这类真实故障仍会被当成"无默认应用"吞掉 —— 那只是把"吞全部"改成"吞一半"。
-    /// 因此这里先读 <see cref="IAppManager{TAppContext}.DefaultAppKey"/>：
-    /// 键为空时 <c>GetDefaultApp()</c> 的唯一抛出路径就是"注册表无任何可用应用"，捕获是精确的；
-    /// 键非空时一律不捕获，工厂故障必须上抛。
-    /// </para>
+    /// 默认应用键非空时异常一律上抛，不做静默降级；键为空时仅捕获"注册表中无可用应用"并每实例告警一次。
     /// </remarks>
     private string? TryGetDefaultAppKey()
     {
@@ -186,12 +150,8 @@ public class DefaultHttpRequestExecutor(
         }
     }
 
-    /// <summary>请求缺少应用上下文且无默认应用时的告警（每执行器实例一次）。</summary>
-    /// <remarks>
-    /// 用<b>实例字段</b>而非静态字段：<see cref="IHttpRequestExecutor"/> 以容器单例注册，
-    /// 实例闸门即"每宿主一次"，不会在多容器/并行测试间串味（与
-    /// <c>SsrfStrictModeAllowlistStartupCheck</c> 的"按容器单例保证每宿主一次"同口径）。
-    /// </remarks>
+    /// <summary>告警请求缺少应用上下文，每实例仅一次。</summary>
+    /// <remarks>用实例字段而非静态字段：本类型以单例注册，实例闸门即每宿主一次，测试与多容器之间互不影响。</remarks>
     private void WarnMissingContextOnce()
     {
         if (Interlocked.Exchange(ref _warnedMissingContext, 1) != 0)
@@ -203,11 +163,9 @@ public class DefaultHttpRequestExecutor(
             + "或确保注册表存在默认应用。");
     }
 
-    /// <summary>
-    /// 解析当前请求应使用的弹性策略解析器。
-    /// 优先使用 per-app 解析器（如果可用且当前有应用上下文），回退到全局解析器。
-    /// </summary>
-    /// <param name="request">当前请求（用于读取方法入口写入的应用维度，AM2-12）。</param>
+    /// <summary>解析请求应使用的弹性策略解析器。</summary>
+    /// <param name="request">当前请求，用于读取方法入口写入的应用键。</param>
+    /// <remarks>存在应用键且已注册按应用解析器时优先使用，否则回退全局解析器。</remarks>
     private IResiliencePolicyResolver? ResolveEffectiveResilienceResolver(HttpRequestMessage? request)
     {
         if (_appResilienceResolver != null)
@@ -224,21 +182,10 @@ public class DefaultHttpRequestExecutor(
         return _resilienceResolver;
     }
 
-    /// <summary>
-    /// 解析当前缓存键的应用维度前缀（层B）。
-    /// </summary>
+    /// <summary>解析缓存键的应用维度前缀。</summary>
     /// <remarks>
-    /// <para>
-    /// <see cref="IHttpResponseCache"/> 为进程级单例，缓存键必须显式携带应用维度，否则
-    /// AsyncLocal 切换应用后同名同参请求会跨应用串缓存。取键口径与
-    /// <see cref="ResolveEffectiveResilienceResolver"/> 的 per-app 策略解析一致
-    /// （<b>请求属性 → 环境上下文 → 默认应用</b>）：默认应用未设置时回退
-    /// <c>"default"</c>（fail-open 仅影响键维度隔离，不产生脏读）。
-    /// </para>
-    /// <para>
-    /// <b>AM2-12</b>：改为经 <see cref="ResolveRequestAppKey"/> 读取 —— 同一个请求在
-    /// "缓存维度"与"弹性作用域"两处必须得到<b>同一个</b>应用键，且该键来自方法入口而非执行期。
-    /// </para>
+    /// 缓存为进程级单例，键必须携带应用维度，否则切换应用后同名同参请求会跨应用串缓存。
+    /// 取键口径与弹性策略解析一致，应用键为空时回退 <c>default</c>。
     /// </remarks>
     private string ResolveCurrentCacheScopeKey(HttpRequestMessage? request)
     {
@@ -246,28 +193,13 @@ public class DefaultHttpRequestExecutor(
         return string.IsNullOrEmpty(currentAppKey) ? "default" : currentAppKey!;
     }
 
-    /// <summary>
-    /// 解析缓存键的作用域前缀：应用维度 + 客户端维度。
-    /// </summary>
-    /// <param name="httpClient">本次请求实际执行的客户端实例（可能为 null，测试替身常见）。</param>
-    /// <returns>
-    /// 有客户端名时为 <c>{appKey}␟{clientName}</c>；客户端未实现 <see cref="IHttpClientIdentity"/>
-    /// 或客户端名为空时为 <c>{appKey}</c>（历史格式，零漂移）。
-    /// </returns>
+    /// <summary>解析缓存键的作用域前缀。</summary>
+    /// <param name="httpClient">本次请求实际执行的客户端实例，可为 null。</param>
+    /// <param name="request">当前请求，用于解析应用键。</param>
+    /// <returns>应用键；客户端实现了 <see cref="IHttpClientIdentity"/> 且名称非空时拼接客户端名。</returns>
     /// <remarks>
-    /// <para>
-    /// 动因：<see cref="IHttpResponseCache"/> 为进程级单例。HttpClient 模式（以及任何不切换应用上下文的
-    /// 装配，含 <c>IAppHttpClientFactory</c> 的每应用客户端）下应用维度恒为
-    /// <c>"default"</c>，不同客户端（不同 BaseAddress / 凭据）的同方法同参请求会命中同一键 ⇒ 跨客户端串缓存。
-    /// </para>
-    /// <para>
-    /// <b>残留边界（有意不做）</b>：两个客户端同名同址、仅凭据（请求头）不同时仍共键 ——
-    /// 请求头进内存缓存键会扩大泄漏面。此类场景请改用 Default/TokenManager 模式（应用维度经
-    /// 上下文隔离）或注册按租户分键的自定义 <see cref="IHttpResponseCache"/>。
-    /// </para>
-    /// <para>
-    /// 键格式变更导致一次性全量缓存失效（与引入应用维度时同口径），已在 CHANGELOG 明示。
-    /// </para>
+    /// 缓存为进程级单例，同名同参请求在不同客户端之间必须分键。客户端同名且仅凭据不同时仍共键，
+    /// 此类场景应改用带应用维度隔离的模式或自定义缓存。
     /// </remarks>
     private string ResolveCacheScopePrefix(IBaseHttpClient? httpClient, HttpRequestMessage? request)
     {
@@ -814,16 +746,10 @@ public class DefaultHttpRequestExecutor(
     => ThrottledStreamCopier.CopyWithThrottledProgressAsync(
     source, destination, bufferSize, progress, totalBytesWritten, cancellationToken);
 
-    /// <summary>
-    /// ns2.0 快速路径的分块拷贝——Read/Write 均携带 CT，逐块前置取消检查，
-    /// 使取消时延上限为一个缓冲区周期（与 NET6+ <see cref="Stream.CopyToAsync(Stream, int, CancellationToken)"/> 语义对齐）。
-    /// </summary>
+    /// <summary>逐个缓冲区拷贝流，每块前检查取消。</summary>
     /// <remarks>
-    /// 全 TFM 编译（不加 <c>#if</c>）：ns2.0 与 NET6+ 的数组版 <see cref="Stream.ReadAsync(byte[], int, int, CancellationToken)"/> /
-    /// <c>WriteAsync</c> 语义一致（真实 ns2.0 HttpContent 流即实现数组版重载），NET6+ 编译下 Client.Tests
-    /// 可直接单测本实现，ns2.0 分支接线同一源码——避免 ns2.0 <c>#if</c> 分支成为无测试可执行的行为盲区
-    /// （与 MultiTfmCompilationGuardTests 的守卫动机一致）。internal 供 Client.Tests 经 InternalsVisibleTo 直测。
-    /// 缓冲区一次分配，受 <c>MaxSupportedBufferSize = 4 MiB</c> 夹取上界约束（默认 80 KiB），无 LOH 风险。
+    /// 取消延迟上限为一个缓冲区周期，语义与 <see cref="Stream.CopyToAsync(Stream, int, CancellationToken)"/> 对齐。
+    /// 缓冲区受 4 MiB 上界约束，单次分配，不进入大对象堆。
     /// </remarks>
     internal static async Task<long> CopyToWithCancellationAsync(
     Stream source,
@@ -847,9 +773,8 @@ public class DefaultHttpRequestExecutor(
 
     /// <inheritdoc/>
     /// <remarks>
-    /// M3-#22：流式路径同样应用请求配置（<see cref="ApplyRequestConfig"/>，幂等覆盖写），
-    /// 与 <see cref="SendAndDeserializeAsync{TResult}"/> / DownloadAsync 语义一致；
-    /// 请求体捕获（需要 await）改为在<b>枚举首次推进时</b>执行 —— IAsyncEnumerable 工厂方法无法 await。
+    /// 流式路径同样应用请求配置，与反序列化及下载方法语义一致；
+    /// 请求体捕获在枚举首次推进时执行，因为异步迭代器工厂方法无法 await。
     /// </remarks>
     public IAsyncEnumerable<TElement> SendAsAsyncEnumerable<TElement>(
     HttpRequestMessage request,
@@ -866,7 +791,7 @@ public class DefaultHttpRequestExecutor(
 
 #if NET8_0_OR_GREATER
     /// <inheritdoc/>
-    /// <remarks>M3-#22：与 <see cref="SendAsAsyncEnumerable{TElement}(HttpRequestMessage, IBaseHttpClient, object?, CancellationToken)"/> 同语义（JsonTypeInfo 快路径）。</remarks>
+    /// <remarks>与接收序列化选项的重载同语义，走 <see cref="System.Text.Json.Serialization.Metadata.JsonTypeInfo{T}"/> 快路径。</remarks>
     public IAsyncEnumerable<TElement> SendAsAsyncEnumerable<TElement>(
     HttpRequestMessage request,
     IBaseHttpClient httpClient,
@@ -881,10 +806,11 @@ public class DefaultHttpRequestExecutor(
     }
 #endif
 
-    /// <summary>
-    /// M3-#22：流式枚举统一实现 —— 首次推进时捕获请求体（<see cref="CaptureRequestContentAsync"/>），
-    /// 随后转发给内部客户端的流式枚举（<paramref name="streamFactory"/> 已绑定具体的重载与请求）。
-    /// </summary>
+    /// <summary>统一实现流式枚举，首次推进时捕获请求体。</summary>
+    /// <param name="request">当前请求，用于捕获请求体。</param>
+    /// <param name="streamFactory">已绑定具体重载与请求的流式枚举工厂。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>逐元素返回的异步枚举。</returns>
     private async IAsyncEnumerable<TElement> EnumerateWithCaptureAsync<TElement>(
     HttpRequestMessage request,
     Func<CancellationToken, IAsyncEnumerable<TElement>> streamFactory,
@@ -974,31 +900,10 @@ public class DefaultHttpRequestExecutor(
         await SendAsync(request, httpClient, descriptor.Response, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 统一的执行编排逻辑：根据 descriptor 应用弹性策略和缓存包装。
-    /// </summary>
+    /// <summary>按描述符编排弹性策略与缓存。</summary>
     /// <remarks>
-    /// 弹性管线语义说明（双层结构，通过 SkipResilience 标记保证弹性策略只应用一次）：
-    /// <para>
-    /// 1. <b>ResilientHttpClient（全局装饰器）</b>——作为最外层装饰器应用全局默认弹性策略；
-    /// 发送前检查 SkipResilience 标记，若已设置则跳过全局弹性包装，直接转发至内层客户端。
-    /// </para>
-    /// <para>
-    /// 2. <b>DefaultHttpRequestExecutor（按应用，即本方法所在层）</b>——按应用解析弹性策略（优先 <c>IAppResiliencePolicyResolver</c>，回退全局 <c>IResiliencePolicyResolver</c>）。
-    /// 在应用弹性包装前，通过 <see cref="SetSkipResilienceFlag"/> 设置 SkipResilience 标记
-    /// （常量 <c>__Mud_HttpUtils_SkipResilience</c>，见 <see cref="HttpExecutionConstants.SkipResiliencePropertyKey"/>），
-    /// 使外层 ResilientHttpClient 跳过重复包装，避免双重重试。
-    /// </para>
-    /// <para>
-    /// 3. <b>EnhancedHttpClient.SendCoreAsync</b>——实际 HTTP 调用层，由弹性包装器在每次重试时调用。
-    /// </para>
-    /// <para>
-    /// 缓存层位于弹性策略之外：缓存命中时不触发弹性策略，缓存未命中时由弹性策略保护实际请求。
-    /// </para>
-    /// <para>
-    /// <b>无状态设计</b>：<paramref name="coreExecute"/> 通过闭包捕获 <see cref="IBaseHttpClient"/> 实例，
-    /// 确保整个弹性策略重试链使用同一个 HttpClient 实例，避免并发请求间的 TOCTOU 竞态。
-    /// </para>
+    /// 弹性策略只应用一次：本层在包装前设置跳过标记，外层全局装饰器据此不再重复包装。
+    /// 缓存位于弹性策略之外，命中时不触发策略。核心执行经闭包捕获同一客户端实例，重试链不切换实例。
     /// </remarks>
     private async Task<TResult?> ExecuteWithOrchestrationAsync<TResult>(
     HttpRequestMessage request,
@@ -1062,9 +967,8 @@ public class DefaultHttpRequestExecutor(
         return await coreExecute(request, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 在请求上设置 SkipResilience 标记，避免全局弹性策略双重包装。
-    /// </summary>
+    /// <summary>在请求上设置跳过标记。</summary>
+    /// <remarks>外层全局弹性装饰器读取该标记后不再重复包装。</remarks>
     private static void SetSkipResilienceFlag(HttpRequestMessage request)
     {
 #if NETSTANDARD2_0
@@ -1074,13 +978,11 @@ public class DefaultHttpRequestExecutor(
 #endif
     }
 
-    /// <summary>
-    /// P2-4：把当前应用上下文的 AppKey 写入请求选项（<see cref="HttpExecutionConstants.AppKeyPropertyKey"/>），
-    /// 供弹性策略作用域解析器追加进作用域键——多应用共用同名客户端与同一 host 时
-    /// 熔断/超时计数不跨应用共享（与 层B 缓存键的应用维度同口径）。
-    /// 键解析口径与 <see cref="ResolveEffectiveResilienceResolver"/> 一致（显式上下文 → 默认应用）；
-    /// 均不可得时不写入（作用域键保持历史格式，无应用消费方零漂移）。
-    /// </summary>
+    /// <summary>把应用键写入请求选项。</summary>
+    /// <remarks>
+    /// 弹性策略作用域键据此携带应用维度，多应用共用同名客户端与同一主机时熔断与超时计数互不共享。
+    /// 生成代码已写入应用键时不覆盖；解析不到应用键时不写入。
+    /// </remarks>
     private void StampResilienceAppKey(HttpRequestMessage request)
     {
         // AM2-12：生成代码已在方法入口写入 appKey 时不覆盖（它是"身份"的权威来源）。
@@ -1098,10 +1000,8 @@ public class DefaultHttpRequestExecutor(
 #endif
     }
 
-    /// <summary>
-    /// 读取成功响应体字符串。启用 守卫（<c>maxSuccessResponseBytes &gt; 0</c>）时，
-    /// 按 Content-Length 预判 + 守卫流读取阶段校验，超限抛 <see cref="ApiRequestException"/>。
-    /// </summary>
+    /// <summary>读取成功响应体字符串。</summary>
+    /// <remarks>启用大小守卫时按 Content-Length 预判并在读取阶段校验，超限抛 <see cref="ApiRequestException"/>。</remarks>
     private async Task<string> ReadContentAsync(
     HttpResponseMessage response, string? requestUri, CancellationToken cancellationToken)
     {
@@ -1139,7 +1039,7 @@ public class DefaultHttpRequestExecutor(
     }
 
     /// <summary>
-    /// 按上限读取错误响应体（Phase 2 T2.2 / M1-#1）：在 <b>读取阶段</b> 限制字符数，
+    /// 按上限读取错误响应体（Phase 2 T2.2 / M1-#1）：在 读取阶段 限制字符数，
     /// 无论响应是否携带 Content-Length（chunked 场景）均不会超读，防 OOM。
     /// </summary>
     private async Task<string> ReadErrorContentLimitedAsync(

@@ -15,11 +15,13 @@ namespace Mud.HttpUtils.HttpInvoke.Implementation;
 internal class RequestBuilder
 {
     /// <summary>
-    /// GEN-04（B-1）：按特性语义解析 format 位置。<c>[Path("yyyy-MM-dd")]</c> 的首参即 formatString
-    /// （<c>PathAttribute</c> 的构造参数），<c>[Query("name","format")]</c> 的第二个位置参数是 format。
-    /// 移除了此前对 <see cref="HttpClientGeneratorConstants.PathAttributes"/> 的显式排除（源于「Path 首参是 name」的错误假设，
-    /// 参见文档 §7.1 修复点 3 / PathAttribute.cs 构造签名）。
+    /// 按特性语义读取 format 位置参数。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Path 特性的首参即 formatString，Query 特性的第二个位置参数为 format；取值位置由特性名决定。
+    /// </para>
+    /// </remarks>
     private string GetFormatString(ParameterAttributeInfo attribute)
         => AttributeArgumentReader.GetString(attribute,
             AttributeArgumentReader.ResolveFormatPosition(attribute.Name),
@@ -137,7 +139,7 @@ internal class RequestBuilder
 
     /// <summary>
     /// 获取路径参数的占位符名称。
-    /// <para>单一事实源：审计 F3 要求 HTTPCLIENT013 占位符判定与生成阶段的替换使用同一名称解析，
+    /// <para>单一事实源：HTTPCLIENT013 占位符判定与生成阶段的替换使用同一名称解析，
     /// 避免 <c>[Path(Name = "userId")] int id</c> 被校验侧误判为占位符缺失。</para>
     /// </summary>
     private static string GetPathParameterName(ParameterAttributeInfo pathAttr, string paramName)
@@ -148,18 +150,20 @@ internal class RequestBuilder
     }
 
     /// <summary>
-    /// 供生成器/校验器共用的「有效占位符名」（= <see cref="GetPathParameterName"/> 的公开出口，F3）。
+    /// 供生成器/校验器共用的「有效占位符名」（= <see cref="GetPathParameterName"/> 的公开出口）。
     /// </summary>
     internal static string GetEffectivePathName(ParameterAttributeInfo pathAttr, string paramName)
         => GetPathParameterName(pathAttr, paramName);
 
     /// <summary>
-    /// 占位符检索键与实际替换值不变，仅检索键改为转义形态（/ GEN-01）。
-    /// 模板花括号已被 <see cref="EscapeForInterpolation"/> 双写为 {{…}}，故在此把传入的
-    /// {name} 检索键也转义为 {{name}}，再交给 <see cref="ReplacePlaceholderCore"/> 做大小写不敏感替换。
-    /// 替换值本身保持单花括号的插值片段（如 {access_token}、{Uri.EscapeDataString(id)}），
-    /// 发射进 $“…” 后即成为真正的插值孔。
+    /// 替换占位符，检索键按插值转义后匹配。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 模板花括号已双写为插值转义形态，故检索键同步转义后做大小写不敏感替换，
+    /// 替换值保持单花括号的插值片段。
+    /// </para>
+    /// </remarks>
     private static void ReplacePlaceholder(StringBuilder sb, string placeholder, string replacement)
         => ReplacePlaceholderCore(sb, EscapeForInterpolation(placeholder), replacement);
 
@@ -172,7 +176,7 @@ internal class RequestBuilder
         => text.Replace("{", "{{").Replace("}", "}}");
 
     /// <summary>
-    /// 大小写不敏感替换（F3）：URL 模板 <c>{id}</c> 与 <c>[Path]</c> 参数 <c>Id</c> 应视为同一占位符。
+    /// 大小写不敏感替换：URL 模板 <c>{id}</c> 与 <c>[Path]</c> 参数 <c>Id</c> 应视为同一占位符。
     /// 生成阶段统一改用本方法，避免「校验阶段 OrdinalIgnoreCase、生成阶段 Ordinal」的语义分叉。
     /// URL 模板规模很小（单条路径），此处以清晰为优先。
     /// 检索键为转义形态（{{id}}），直接对转义后的模板 sb 操作。
@@ -335,13 +339,13 @@ internal class RequestBuilder
     }
 
     /// <summary>
-    /// 生成 Header 参数
+    /// 生成请求头参数的绑定代码。
     /// </summary>
     /// <remarks>
-    /// 此前只接线 <see cref="HeaderParameterBinder"/>，[HeaderCollection] 字典参数
-    /// 被 <see cref="HeaderCollectionParameterBinder"/> 完全忽略（零调用点）——鉴权/租户头静默丢失。
-    /// 现按 CanBind 优先级分派：先 [Header]（单值），否则 [HeaderCollection]（字典批量）。
-    /// 两者均不匹配且参数名含 "header" 时报告 HTTPCLIENT037（Info，低噪音拼写/遗漏提示）。
+    /// <para>
+    /// 按绑定器优先级分派：先单值 Header，再字典形式的 HeaderCollection；
+    /// 均未匹配且参数名含 header 时报告 HTTPCLIENT037（Info）。
+    /// </para>
     /// </remarks>
     public void GenerateHeaderParameters(StringBuilder codeBuilder, MethodAnalysisResult methodInfo,
         GeneratorContext? context = null, IMethodSymbol? methodSymbol = null)
@@ -859,12 +863,12 @@ internal class RequestBuilder
     /// <param name="fileName">multipart 的 fileName；<c>null</c> 时不发射该实参。</param>
     /// <remarks>
     /// <para>
-    /// <b>为何需要</b>：<c>MultipartFormDataContent.Add</c> 会对 name/fileName 做头部校验，
+    /// 为何需要：<c>MultipartFormDataContent.Add</c> 会对 name/fileName 做头部校验，
     /// 非法值（含 CR/LF、<c>"</c>、空白）会抛 <c>FormatException</c>/<c>ArgumentException</c>，
     /// 且抛出点在 <c>base.Add(content)</c> 之前 ⇒ 刚构造的 <c>HttpContent</c> 未移交给 multipart。
     /// </para>
     /// <para>
-    /// <b>副作用（有意为之）</b>：对 <c>StreamContent</c> 而言 <c>Dispose()</c> 会**关闭调用方传入的流**。
+    /// 副作用（有意为之）：对 <c>StreamContent</c> 而言 <c>Dispose()</c> 会**关闭调用方传入的流**。
     /// 带 ContentType 的 分支早已是此语义，本方法仅消除分支间不一致；此时请求构造已失败、不会再发送。
     /// </para>
     /// </remarks>

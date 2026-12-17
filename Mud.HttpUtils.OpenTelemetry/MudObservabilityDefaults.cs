@@ -93,8 +93,7 @@ public static class MudObservabilityDefaults
     /// <param name="services">服务集合。</param>
     /// <param name="options">选项。</param>
     /// <remarks>
-    /// 仅当值 <c>&gt;0</c> 时生效：<c>null</c> 或 <c>0</c> 使用 SDK 默认值。
-    /// 负数在 <see cref="Validate(MudObservabilityOptions)"/> 中已校验拦截。
+    /// 仅当值为正时生效：<c>null</c> 或 0 使用 SDK 默认值；负数已在选项校验阶段被拒。
     /// </remarks>
     public static void ConfigureBatchExportOptions(IServiceCollection services, MudObservabilityOptions options)
     {

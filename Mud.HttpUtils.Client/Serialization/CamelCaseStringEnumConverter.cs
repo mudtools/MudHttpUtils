@@ -11,25 +11,18 @@ using System.Text.Json.Serialization;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 枚举值序列化为驼峰字符串的转换器（泛型、Native AOT 安全）。
+/// 以驼峰字符串序列化枚举值。
 /// </summary>
 /// <typeparam name="TEnum">目标枚举类型。</typeparam>
 /// <remarks>
-/// <para>
-/// 将枚举值（如 <c>ErrorCode.BadRequest</c>）序列化为驼峰字符串（<c>badRequest</c>），
-/// 反序列化时大小写不敏感，同时兼容原始 PascalCase 名称。
-/// </para>
-/// <para>
-/// <b>为什么是泛型</b>：非泛型的 <c>JsonStringEnumConverter(JsonNamingPolicy, bool)</c> 属于
-/// <c>JsonConverterFactory</c>，在 .NET 7+ 被标注 <c>[RequiresDynamicCode]</c>（通过
-/// <c>MakeGenericType</c> 构造泛型转换器），Native AOT 下不安全。本转换器以泛型参数在编译期
-/// 确定枚举类型，全部使用 <c>Enum.GetNames</c> / <see cref="JsonNamingPolicy"/> 等无反射 API，
-/// 因此 AOT 安全。BCL 等价物为 <c>JsonStringEnumConverter&lt;TEnum&gt;</c>（.NET 8+）。
-/// </para>
-/// <para>
-/// 用法：<c>options.Converters.Add(new CamelCaseStringEnumConverter&lt;ErrorCode&gt;());</c>
-/// </para>
+/// 写入驼峰名称，读取时大小写不敏感并兼容原始名称；无法匹配时抛 <see cref="JsonException"/>。
+/// 枚举类型由泛型参数在编译期确定，Native AOT 安全。
 /// </remarks>
+/// <example>
+/// <code>
+/// options.Converters.Add(new CamelCaseStringEnumConverter&lt;ErrorCode&gt;());
+/// </code>
+/// </example>
 public sealed class CamelCaseStringEnumConverter<TEnum> : JsonConverter<TEnum>
  where TEnum : struct, Enum
 {

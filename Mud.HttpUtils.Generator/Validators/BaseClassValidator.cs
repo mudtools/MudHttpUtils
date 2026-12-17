@@ -20,14 +20,11 @@ internal static class BaseClassValidator
     /// <param name="currentNamespace">接口所在命名空间（短名回退查找范围）。</param>
     /// <remarks>
     /// <para>
-    /// 生成类（自动检测抽象基 / 显式 InheritedFrom 指向生成实现）在生成器执行期**不可见**
-    /// （生成代码在编译末期才加入），必须跳过校验，否则必然误报「基类不存在」。
+    /// 生成类在生成器执行期不可见，必须跳过校验，否则必然误报「基类不存在」。
     /// </para>
     /// <para>
-    /// P2-2：原实现「无点号即视为生成类」把<b>所有短名宿主基类</b>一并跳过 ⇒ 手写基类的
-    /// 存在性/sealed/静态/构造函数兼容检查完全失效（缺陷静默到生成期 CS1729）。
-    /// 收紧为复合判定：短名<b>能解析到本编译内的类型</b>时按手写基类完整校验；
-    /// 解析不到时才视为生成类。
+    /// 判定为复合口径：短名能解析到本编译内的类型时按手写基类完整校验，解析不到才视为生成类，
+    /// 避免把手写基类的存在性与构造函数检查一并跳过。
     /// </para>
     /// </remarks>
     private static bool IsGeneratedClass(string baseClassName, Compilation compilation, INamespaceSymbol? currentNamespace)

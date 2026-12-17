@@ -12,17 +12,11 @@ using System.Collections.ObjectModel;
 namespace Mud.HttpUtils.Payloads;
 
 /// <summary>
-/// 外部报文的通用节点投影（XML-free / JSON-free / AOT 安全）。
+/// 外部报文的通用节点投影。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 本类型是「外部报文 → 强类型载荷」链路的上游接缝：消费方只需提供一个
-/// 「原始报文（如 <c>XElement</c>）→ <see cref="PayloadNode"/>」的一次性适配器，
-/// 上游与本契约均可保持对 <c>System.Xml</c> 零依赖（AOT 与裁剪安全）。
-/// </para>
-/// <para>
-/// 实例在构造后<b>不可变</b>（子节点与属性均在构造期复制并冻结），因此可安全地被多线程共享与缓存。
-/// </para>
+/// 消费方只需提供原始报文到本类型的一次性适配器，上游即可对具体报文格式零依赖，并保持 AOT 与裁剪安全。
+/// 实例构造后不可变（子节点与属性在构造期复制冻结），可安全共享与缓存。
 /// </remarks>
 public sealed class PayloadNode
 {
@@ -36,17 +30,13 @@ public sealed class PayloadNode
     /// <summary>
     /// 构造节点。
     /// </summary>
-    /// <param name="name">节点名（XML 元素名 / JSON 键）。</param>
-    /// <param name="value">节点文本；无文本时传 <see langword="null"/>（叶节点常用）。</param>
-    /// <param name="children">子节点（顺序即源顺序）；为 <see langword="null"/> 或空表示叶节点。</param>
-    /// <param name="attributes">属性集（XML 属性 / JSON 同层伴生字段）；为 <see langword="null"/> 或空表示无属性。</param>
-    /// <remarks>
-    /// <b>公开构造器是刻意设计</b>：消费方转换器的单元测试必须能在<b>不接触 XML</b> 的前提下构造节点
-    /// （覆盖「节点缺失 ⇒ 默认值」「非法片段跳过」「空容器 ⇒ 空列表」等分支），
-    /// 否则测试代码会引入 XML 依赖，破坏「XML 触点唯一」的架构边界。
-    /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="name"/> 为 <see langword="null"/>。</exception>
-    /// <exception cref="ArgumentException"><paramref name="children"/> 含 <see langword="null"/> 元素。</exception>
+    /// <param name="name">节点名（XML 元素名或 JSON 键）。</param>
+    /// <param name="value">节点文本；无文本时传 <c>null</c>。</param>
+    /// <param name="children">子节点，顺序即源顺序；<c>null</c> 或空表示叶节点。</param>
+    /// <param name="attributes">属性集；<c>null</c> 或空表示无属性。</param>
+    /// <remarks>构造器公开，便于消费方在测试中直接构造节点而无需引入具体报文格式依赖。</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> 为 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="children"/> 含 null 元素。</exception>
     public PayloadNode(
         string name,
         string? value = null,
@@ -102,13 +92,10 @@ public sealed class PayloadNode
     public IReadOnlyDictionary<string, string> Attributes { get; }
 
     /// <summary>
-    /// 按名取<b>直接</b>子节点（名称区分大小写）；不存在返回 <see langword="null"/>（不抛异常）。
+    /// 按名取直接子节点（名称区分大小写）；不存在返回 <see langword="null"/>（不抛异常）。
     /// </summary>
     /// <param name="name">子节点名。</param>
-    /// <remarks>
-    /// 同名子节点只返回第一个（XML 允许重复元素名，但报文映射场景下重复即为畸形输入，
-    /// 故取首个而非抛异常——「缺失/畸形 ⇒ 默认值」是本链路的统一语义）。
-    /// </remarks>
+    /// <remarks>同名子节点只返回第一个；缺失与畸形输入统一按默认值处理，不抛异常。</remarks>
     public PayloadNode? Child(string name)
     {
         if (string.IsNullOrEmpty(name))

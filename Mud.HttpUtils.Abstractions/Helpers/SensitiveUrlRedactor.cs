@@ -8,35 +8,21 @@
 namespace Mud.HttpUtils.Helpers;
 
 /// <summary>
-/// URL 脱敏器（M1-#5）：剥离 userinfo 并掩码 query 中的敏感键值（如 access_token / api_key），
-/// 用于 Span tag、日志、诊断事件与异常对象中的 URL 输出，防止凭据随遥测或异常泄漏。
+/// 掩码 URL 中的凭据。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 默认只掩码<b>命中敏感词表的 value</b>，保留键名与 URL 结构（path、非敏感参数），
-/// 兼顾排障可用性。
-/// </para>
-/// <para>
-/// M6-HC-27：<c>scheme://user:pass@host</c> 形式的内嵌凭据（userinfo）在 query 处理之前先行剥离为
-/// <c>scheme://***@host</c>，避免 Basic 凭据等随 URL 泄漏。
-/// </para>
-/// <para>
-/// 无 query 且无 userinfo 的 URL 原样返回；未命中词表的参数原样保留。
-/// </para>
-/// <para>
-/// 本类型位于 Abstractions（internal，经 <c>InternalsVisibleTo</c> 对 Client 可见），
-/// 使异常工厂（<see cref="DefaultExceptionFactory"/>）与响应扩展（<see cref="ApiResponseExtensions"/>）
-/// 也能在异常构造点统一脱敏，避免各层口径分裂。
-/// </para>
+/// 剥离 <c>scheme://user:pass@host</c> 形式的 userinfo，并掩码 query 中命中敏感词表的参数值，保留键名与其余 URL 结构。
+/// 无 query 与 userinfo 的 URL 原样返回，未命中词表的参数保留原值。
+/// 全局开关为 <see cref="MudHttpObservabilityOptions.RedactUrlInTelemetry"/>，关闭时仍掩码已显式登记的键。
 /// </remarks>
 internal static class SensitiveUrlRedactor
 {
     private const string Mask = "***REDACTED***";
 
     /// <summary>
-    /// 敏感字段名集合（单一事实源）。JSON 脱敏（<c>MessageSanitizer</c>）与 URL query 脱敏共用本词表，
-    /// 不另行维护两份。约定：只读使用，任何代码不得修改本集合。
+    /// 敏感字段名单，URL query 脱敏与消息体脱敏共用。
     /// </summary>
+    /// <remarks>只读使用，任何代码不得修改本集合。</remarks>
     internal static readonly HashSet<string> SensitiveFieldNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "app_access_token", "appAccessToken", "token", "password", "secret",
@@ -49,44 +35,32 @@ internal static class SensitiveUrlRedactor
         "real_name", "realName",
         "住址",
         "passport", "driver_license",
-        // M1-#5：补齐 URL query 中常见的敏感键（与 MessageSanitizer 共用本词表）
+        // URL query 中常见的敏感键（与消息体脱敏共用本词表）
         "authorization", "client_secret", "signature", "sig",
-        // P3（M6 阶段五）：补齐易漏的凭据类键名
+        // 易漏的凭据类键名
         "pwd", "credential", "sessionid", "session_id", "bearer", "sign", "auth",
-        // P3（M6 阶段五）：`code` / `nonce` / `address` 三个通用键名过于宽泛
-        // （`code` 亦常为业务编码、`address` 亦常为网络地址），收窄为具体变体：
+        // code / nonce / address 过于宽泛（亦常为业务编码或网络地址），只收具体变体：
         "auth_code", "authorization_code", "verify_code", "sms_code", "captcha", "otp",
         "home_address", "detail_address", "billing_address", "shipping_address",
-        // C-01（Mud.Wechat 集成评审，P0-4）：企业微信把凭据强制放在 **Query**（官方契约，非 Header），
-        // 其参数名既非通用 `token`/`secret` 变体，也不含 `_token` 后缀，因此精确匹配词表必须显式列出，
-        // 否则 `corpsecret` / `suite_access_token` / `provider_access_token` 会随
-        // `ApiException.RequestUri`、日志与遥测 URL 明文外泄。本组同时被
-        // `MessageSanitizer`（消息体脱敏）与 `DefaultSensitiveFieldExceptionRedactor`（异常字段脱敏）复用。
+        // 企业微信把凭据放在 query，其参数名既非通用变体也不含后缀，必须显式列出，
+        // 否则会随异常、日志与遥测 URL 明文外泄；本组同样供消息体与异常字段脱敏复用。
         "corpsecret", "suite_access_token", "provider_access_token",
         "suite_secret", "provider_secret", "permanent_code", "suite_ticket"
     };
 
     /// <summary>
-    /// R-P1-05①：进程级"额外敏感键"登记表（Query 令牌注入模式的参数名为典型用法）。
+    /// 进程级的额外敏感键登记表。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>为何需要</b>：全局脱敏基于<b>词表匹配</b>，自定义 <see cref="TokenRecoveryContext.QueryParameterName"/>
-    /// （如 <c>tk</c> / <c>_t</c>）不在词表中 ⇒ 令牌明文进入日志与遥测。
-    /// </para>
-    /// <para>
-    /// 登记后的键<b>无论 <see cref="MudHttpObservabilityOptions.RedactUrlInTelemetry"/> 开关为何都强制掩码</b>
-    /// —— 该开关只影响"词表外的未知参数"，不应成为已确认为凭据的键的逃生门。
-    /// </para>
-    /// <para>线程安全（<see cref="HashSet{T}"/> 的非并发写入由调用点的低频"登记一次"语义保证）；
-    /// 重复登记同一键为幂等操作。</para>
+    /// 登记的键无论遥测 URL 脱敏开关为何都强制掩码，用于词表未覆盖的自定义凭据参数名。
+    /// 写入经锁保护，重复登记幂等。
     /// </remarks>
     private static readonly HashSet<string> ExtraSensitiveKeys = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// R-P1-05①：登记一个进程级敏感键（幂等、线程安全、空值忽略）。
+    /// 登记一个进程级敏感键。
     /// </summary>
-    /// <param name="key">参数名 / 字段名（大小写不敏感）。</param>
+    /// <param name="key">参数名或字段名，大小写不敏感；空值忽略。</param>
     public static void RegisterExtraSensitiveKey(string? key)
     {
         if (string.IsNullOrEmpty(key))
@@ -99,20 +73,17 @@ internal static class SensitiveUrlRedactor
     }
 
     /// <summary>
-    /// 脱敏 URL：剥离 userinfo，并掩码 query 中命中敏感词表的参数值。
+    /// 脱敏 URL：剥离 userinfo 并掩码词表内的 query 参数值。
     /// </summary>
-    /// <param name="url">原始 URL（可为 null）。</param>
-    /// <returns>脱敏后的 URL；无 query/userinfo 或未命中敏感键时与输入一致。</returns>
+    /// <param name="url">原始 URL，可为 <c>null</c>。</param>
+    /// <returns>脱敏后的 URL；无 query 与 userinfo 或未命中敏感键时与输入一致。</returns>
     public static string Redact(string? url) => Redact(url, null);
 
     /// <summary>
-    /// R-P1-05②：脱敏 URL，并额外掩码调用点指定的敏感键（请求级精确，避免词表全局化的误伤）。
+    /// 脱敏 URL，并额外掩码调用点指定的敏感键。
     /// </summary>
-    /// <param name="url">原始 URL（可为 null）。</param>
-    /// <param name="extraKeys">
-    /// 本次调用必须掩码的参数名集合（可 null）。与 <see cref="ExtraSensitiveKeys"/> 同为强制项：
-    /// <b>不受</b> <see cref="MudHttpObservabilityOptions.RedactUrlInTelemetry"/> 开关约束。
-    /// </param>
+    /// <param name="url">原始 URL；为 <c>null</c> 或空时返回空字符串。</param>
+    /// <param name="extraKeys">本次调用强制掩码的参数名集合，可为 <c>null</c>；与进程级登记键同样不受脱敏开关约束。</param>
     /// <returns>脱敏后的 URL。</returns>
     public static string Redact(string? url, IReadOnlyCollection<string>? extraKeys)
     {
@@ -145,23 +116,9 @@ internal static class SensitiveUrlRedactor
     }
 
     /// <summary>
-    /// R-P1-05②：按<b>请求上下文</b>脱敏 —— 从请求的 <see cref="TokenRecoveryContext"/> 推导
-    /// Query 注入模式的参数名，作为本次调用的强制掩码键（请求级精确，无全局副作用）。
+    /// 按请求上下文脱敏 URL。
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>为何复用恢复上下文而非新增请求属性</b>：生成器已把 <c>QueryParameterName</c> 写入
-    /// <see cref="TokenRecoveryContext"/>（<c>MethodGenerator</c> Query 模式分支），是同一信息的既有唯一来源。
-    /// 再引入一个 <c>__mud_sensitive_query_keys</c> 属性通道在当前无任何生产者 ⇒ 属冗余代码，
-    /// 故评审后<b>不采纳</b>原方案 ② 的"新增请求属性"部分（见修复方案 §0.3.2 修订 10）。
-    /// </para>
-    /// <para>
-    /// <b>刻意不做进程级自动登记（修订 10 补记）</b>：进程级登记是<b>全局可变状态</b>，若由本方法自动触发，
-    /// 则掩码行为将取决于"是否已有某个 Query 模式请求被处理过" ⇒ 行为随执行顺序变化、并会误伤同进程内
-    /// 其它组件的 URL 日志（实测已导致 <c>SensitiveUrlRedactorTests.Redact_SwitchOff_PreservesFullUrl</c> 失败）。
-    /// 进程级登记因此收敛为<b>显式 API</b>（<see cref="RegisterExtraSensitiveKey"/>），由生成器 / 宿主在启动期调用。
-    /// </para>
-    /// </remarks>
+    /// <remarks>从请求的 <see cref="TokenRecoveryContext"/> 取 Query 注入模式的参数名作为强制掩码键，不产生进程级登记。</remarks>
     /// <param name="request">当前请求。</param>
     /// <param name="url">待脱敏 URL。</param>
     /// <returns>脱敏后的 URL。</returns>
@@ -172,7 +129,7 @@ internal static class SensitiveUrlRedactor
     }
 
     /// <summary>
-    /// R-P1-05②：收集请求级强制掩码键（当前来源为 Query 注入模式的 <c>QueryParameterName</c>）。
+    /// 收集请求级的强制掩码键。
     /// </summary>
     private static List<string>? CollectRequestSensitiveKeys(HttpRequestMessage request)
     {

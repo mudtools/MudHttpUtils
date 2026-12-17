@@ -22,12 +22,8 @@ namespace Mud.HttpUtils.Resilience;
 /// 提供 Microsoft.Extensions.DependencyInjection 的扩展方法，用于注册 Mud.HttpUtils 弹性策略服务。
 /// </summary>
 /// <remarks>
-/// 本类提供以下核心功能：
-/// <list type="bullet">
-/// <item><description>注册弹性策略提供器（<see cref="IResiliencePolicyProvider"/>）</description></item>
-/// <item><description>为 <see cref="IEnhancedHttpClient"/> 添加弹性策略装饰器</description></item>
-/// <item><description>一站式注册方法（<c>AddMudHttpUtils</c>）同时配置 HttpClient 和弹性策略</description></item>
-/// </list>
+/// 注册弹性策略提供器与解析器，可为 <see cref="IEnhancedHttpClient"/> 追加弹性装饰器；
+/// 一站式入口同时注册 HttpClient 与弹性策略。注册均为幂等的 TryAdd 语义。
 /// </remarks>
 public static class ServiceCollectionExtensions
 {
@@ -81,15 +77,8 @@ public static class ServiceCollectionExtensions
     /// <param name="maxCachedApps">per-app 缓存上限，默认 1024。</param>
     /// <returns>服务集合（链式调用）。</returns>
     /// <remarks>
-    /// <para>
-    /// 内部同时确保 <see cref="IResiliencePolicyResolver"/> 已注册（<c>TryAddSingleton</c>），
-    /// 并订阅 <c>IOptionsMonitor&lt;ResilienceOptions&gt;</c> 变更：配置热更新会清空 per-app 缓存，
-    /// 使新配置在下一次请求生效。
-    /// </para>
-    /// <para>
-    /// 若同时注册了 <see cref="IAppContextHolder"/>（由 <c>AddMudHttpAppContextHolder()</c> 或配置入口自动补齐），
-    /// <c>DefaultHttpRequestExecutor</c> 即会按当前 AppKey 路由到该应用的专属策略。
-    /// </para>
+    /// 内部确保 <see cref="IResiliencePolicyResolver"/> 已注册，并订阅选项变更：配置热更新后新配置在下次请求生效。
+    /// 同时注册了 <see cref="IAppContextHolder"/> 时，执行器按当前 AppKey 路由到该应用的专属策略。
     /// </remarks>
     public static IServiceCollection AddMudHttpAppResilience(
         this IServiceCollection services,
@@ -120,27 +109,15 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+    /// <summary>
+    /// 从配置节注册弹性策略服务。
+    /// </summary>
     /// <param name="services">服务集合。</param>
     /// <param name="configuration">配置实例，用于绑定弹性策略选项。</param>
-    /// <param name="configurationSectionPath">配置文件中弹性策略节点的路径，默认为 <see cref="ResilienceOptions.SectionName"/>。</param>
+    /// <param name="configurationSectionPath">弹性策略配置节点路径，默认 <see cref="ResilienceOptions.SectionName"/>。</param>
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="configuration"/> 为 null 时抛出。</exception>
     /// <example>
-    /// 在 appsettings.json 中配置：
-    /// <code>
-    /// {
-    ///   "MudHttpResilience": {
-    ///     "Retry": {
-    ///       "MaxRetryAttempts": 3,
-    ///       "DelayMilliseconds": 1000
-    ///     },
-    ///     "Timeout": {
-    ///       "TimeoutSeconds": 30
-    ///     }
-    ///   }
-    /// }
-    /// </code>
-    /// 然后在代码中：
     /// <code>
     /// services.AddMudHttpResilience(Configuration);
     /// </code>
@@ -190,9 +167,8 @@ public static class ServiceCollectionExtensions
     /// 为已注册的 IEnhancedHttpClient 服务添加弹性策略装饰器。
     /// </summary>
     /// <remarks>
-    /// 此方法会装饰所有已注册的 IEnhancedHttpClient 实现，包括通过 AddMudHttpClient 注册的客户端、
-    /// 通过工厂创建的客户端，以及 .NET 8+ 环境下带键的服务注册。
-    /// 调用此方法前，必须先注册 IEnhancedHttpClient 服务。
+    /// 装饰所有已注册的 <see cref="IEnhancedHttpClient"/> 实现（含工厂创建与键控注册）；
+    /// 调用前必须已注册该服务，否则抛 <see cref="InvalidOperationException"/>。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="configureOptions">用于配置 ResilienceOptions 的委托（可选）。</param>
@@ -221,8 +197,8 @@ public static class ServiceCollectionExtensions
     /// 为已注册的 IEnhancedHttpClient 服务添加弹性策略装饰器，从配置文件绑定弹性策略选项。
     /// </summary>
     /// <remarks>
-    /// 此方法会装饰所有已注册的 IEnhancedHttpClient 实现。
-    /// 调用此方法前，必须先注册 IEnhancedHttpClient 服务。
+    /// 装饰所有已注册的 <see cref="IEnhancedHttpClient"/> 实现；调用前必须已注册该服务，
+    /// 否则抛 <see cref="InvalidOperationException"/>。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="configuration">配置实例，用于绑定弹性策略选项。</param>
@@ -357,12 +333,8 @@ public static class ServiceCollectionExtensions
     /// 通过 <see cref="ActivatorUtilities.CreateInstance"/> 创建服务实例。
     /// </summary>
     /// <remarks>
-    /// <b>AOT 安全说明</b>：此方法标注了 <c>[UnconditionalSuppressMessage]</c> 以抑制 IL2026 告警。
-    /// 调用方（DecorateService/DecorateKeyedServices）
-    /// 仅在 <c>ServiceDescriptor.ImplementationType</c> 非 null 时调用此方法，而该属性的注册路径
-    /// （如 <c>services.AddTransient&lt;TService, TImpl&gt;()</c>）已通过
-    /// <c>[DynamicallyAccessedMembers(PublicConstructors)]</c> 保证了类型构造函数的保留。
-    /// AOT 场景下推荐使用工厂委托注册（<c>AddTransient&lt;TService&gt;(sp =&gt; ...)</c>）以完全避免此路径。
+    /// 抑制 IL2026 的前提：调用方仅在描述符带实现类型时调用本方法，该注册路径已保留构造函数。
+    /// AOT 场景推荐使用工厂委托注册，完全避免此路径。
     /// </remarks>
 #if NET6_0_OR_GREATER
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:RequiresUnreferencedCode",

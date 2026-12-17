@@ -10,21 +10,10 @@ using System.Text.Json.Serialization;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// JSON 序列化选项合并工厂。集中管理 <see cref="JsonSerializerOptions"/> 的构建逻辑，
-/// 确保库内置 <c>MudHttpJsonContext.Default</c> 在所有路径（DI 默认注册、基类兜底、执行器兜底）中一致合并。
-/// </summary>
+/// <summary>构建并合并 JSON 序列化选项。</summary>
 /// <remarks>
-/// <para>
-/// 此工厂等价于原 <c>EnhancedHttpClient.BuildJsonOptions</c> 的逻辑，但作为共享工厂供 DI 注册、
-/// <see cref="EnhancedHttpClient"/> 构造兜底、<see cref="DefaultHttpRequestExecutor"/> 兜底统一调用。
-/// </para>
-/// <para>
-/// <b>多目标框架说明</b>：<see cref="System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver"/> 等
-/// resolver 类型在 netstandard2.0/net6.0 下由 System.Text.Json ≥ 8.0 NuGet 包提供（见 DefaultJsonContext.cs
-/// 的 T11 修复），故合并逻辑对所有 TFM 生效；仅 <c>RuntimeFeature.IsDynamicCodeSupported</c>
-/// 的 JIT/AOT 分支判断需要 net6.0+（netstandard2.0 无该属性，且不参与 Native AOT，恒走 JIT 合并路径）。
-/// </para>
+/// 合并消费方解析器、库内置源生成上下文，并在 JIT 环境下补充反射解析器，各条代码路径口径一致。
+/// 返回值始终是新实例，不会改写共享静态状态。
 /// </remarks>
 public static class HttpContentSerializerFactory
 {
@@ -36,23 +25,13 @@ public static class HttpContentSerializerFactory
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    /// <summary>
-    /// 构建默认 JSON 序列化选项：合并 消费方 resolver（IOptions 或显式）+ 库内置 MudHttpJsonContext.Default +（JIT）反射兜底。
-    /// 等价于原 EnhancedHttpClient.BuildJsonOptions，但作为共享工厂供 DI 与基类统一调用。
-    /// </summary>
-    /// <param name="injected">消费方通过 DI（<c>IOptions&lt;JsonSerializerOptions&gt;</c>）或编程式注入的选项。</param>
-    /// <param name="explicitResolver">编程式注入的类型解析器（来自 <c>EnhancedHttpClientOptions.JsonTypeInfoResolver</c>）。</param>
-    /// <returns>合并后的 <see cref="JsonSerializerOptions"/> 实例。</returns>
+    /// <summary>构建默认 JSON 序列化选项。</summary>
+    /// <param name="injected">消费方经 DI 或编程式注入的选项，可为 null。</param>
+    /// <param name="explicitResolver">编程式注入的类型解析器。</param>
+    /// <returns>合并后的新 <see cref="JsonSerializerOptions"/> 实例。</returns>
     /// <remarks>
-    /// AOT 分支只组合源生成上下文；<c>DefaultJsonTypeInfoResolver</c> 仅在
-    /// <c>RuntimeFeature.IsDynamicCodeSupported</c> 为 true 的
-    /// JIT 分支实例化。Roslyn AOT 分析器不做跨运行时布尔的流分析，故此处显式压制并注明理由。
-    /// 返回值始终为新实例（或安全副本），避免消费方改写共享静态状态。
-    /// <para>
-    /// <b>M6-D3-A）</b>：<paramref name="injected"/> 非 null 时以其副本为合并基座，
-    /// 消费方设置的命名策略、枚举字符串化、自定义 converter 等全量设置均生效；
-    /// 该参数为 null 时使用库默认模板（CamelCase、大小写不敏感、忽略 null）。
-    /// </para>
+    /// <paramref name="injected"/> 非 null 时以其副本为合并基座，其命名策略、枚举转换与自定义转换器全部生效；
+    /// 为 null 时使用库默认模板。AOT 分支只组合源生成上下文。
     /// </remarks>
     public static JsonSerializerOptions BuildOptions(
     JsonSerializerOptions? injected,
@@ -63,16 +42,10 @@ public static class HttpContentSerializerFactory
 #endif
     => BuildOptionsCore(injected, explicitResolver, null);
 
-    /// <summary>
-    /// B7：完整合并实现。与 <see cref="BuildOptions"/> 的唯一差异是接受一个<b>显式编码器</b>
-    /// （来自 <c>EnhancedHttpClientOptions.JsonEncoder</c>），在<b>合并基座之后</b>写入，
-    /// 因此不会被消费方注入的 <c>JsonSerializerOptions</c> 反向覆盖。
-    /// </summary>
+    /// <summary>构建选项并应用显式编码器。</summary>
     /// <remarks>
-    /// <b>IL2026 / IL3050 压制必须挂在本方法上</b>：B7 重构把原先位于 <c>BuildOptions</c> 方法体内的
-    /// 合并逻辑（含 JIT 分支的 <c>new DefaultJsonTypeInfoResolver()</c>）下沉到本方法，若压制仍留在
-    /// 仅剩一行转发的 <c>BuildOptions</c> 上，压制范围便不再覆盖实际告警位置 ⇒
-    /// <c>-p:AotStrictMode=true</c>（CI 的 AOT 发布作业）会把这两条告警升级为错误。
+    /// 与 <see cref="BuildOptions"/> 的唯一差异是接受编码器，且编码器在合并基座之后写入，
+    /// 不会被消费方注入的选项反向覆盖。裁剪与 AOT 告警的抑制挂在本方法上，因为实际告警位置在此。
     /// </remarks>
 #if NET6_0_OR_GREATER
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",

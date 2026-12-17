@@ -8,26 +8,18 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 在接口级别添加固定的查询参数。
+/// 标注接口补充固定的查询参数。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于接口，为该接口的所有方法自动添加指定的查询参数。
-/// 这对于需要统一传递 API 版本号、客户端标识等固定参数的场景非常有用。
-/// </para>
+/// 标注后该接口所有方法的请求都附带给定查询参数，可重复标注。
 /// </remarks>
 /// <example>
-/// <code>
 /// [HttpClientApi]
 /// [InterfaceQuery("api_version", "2.0")]
-/// [InterfaceQuery("client_id", "my-app")]
 /// public interface IUserApi
 /// {
-///     [Get("/api/users/{id}")]
-///     Task&lt;User&gt; GetUserAsync(int id);
-///     // 实际请求: /api/users/1?api_version=2.0&amp;client_id=my-app
+///     [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = true)]
 public sealed class InterfaceQueryAttribute : Attribute

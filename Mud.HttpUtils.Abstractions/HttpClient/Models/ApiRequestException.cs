@@ -14,11 +14,7 @@ namespace Mud.HttpUtils;
 /// 与 <see cref="ApiException"/>（HTTP 错误响应）区分。
 /// </summary>
 /// <remarks>
-/// v1.5 修正：<see cref="ApiRequestException"/> 继承 <see cref="ApiException"/>（而非独立的
-/// <c>ApiExceptionBase</c>），因此现有 <c>catch (ApiException)</c> 调用方**仍能捕获**运输层异常，
-/// 无需大规模迁移；同时保留 <see cref="IsTimeout"/> / <see cref="IsCancellation"/> / <see cref="TransportException"/>
-/// 扩展信息以区分超时 / 取消 / 网络失败。运输层失败无 HTTP 状态码，故基类 <see cref="ApiException.StatusCode"/>
-/// 取默认值 0（与 <see cref="HttpRequestException"/> 行为一致）。
+/// 继承 <see cref="ApiException"/>，故按 <see cref="ApiException"/> 捕获的调用方同样能捕获运输层异常；状态码取默认值 0，具体原因见 <see cref="IsTimeout"/>、<see cref="IsCancellation"/> 与 <see cref="TransportException"/>。
 /// </remarks>
 public class ApiRequestException : ApiException
 {

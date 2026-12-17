@@ -10,30 +10,16 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 基于内存的令牌存储实现，使用 <see cref="ConcurrentDictionary{String, TokenEntry}"/> 实现线程安全的令牌管理。
+/// 以进程内字典存放令牌的存储。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此类提供 <see cref="ITokenStore"/> 接口的内存存储实现，适用于单实例应用或开发测试环境。
-/// 令牌数据存储在内存中，应用重启后数据将丢失。
-/// </para>
-/// <para>
-/// 实现特点：
-/// <list type="bullet">
-/// <item>线程安全：使用 <see cref="ConcurrentDictionary{String, TokenEntry}"/> 确保并发访问安全</item>
-/// <item>过期检查：获取令牌时自动验证过期时间，过期令牌视为不存在</item>
-/// <item>刷新令牌保留：设置访问令牌时自动保留已有的刷新令牌</item>
-/// <item>大小写不敏感：令牌类型比较不区分大小写</item>
-/// </list>
-/// </para>
+/// 进程内存存储，重启即丢失，适用于单实例或开发测试；令牌类型比较不区分大小写，读取时校验过期并移除过期条目。
+/// 设置访问令牌会保留已有刷新令牌；实例线程安全。
+/// netstandard2.0 下过期移除无按引用条件重载，可能与并发写入竞争而暂时缺失条目（不会返回错误令牌）。
 /// </remarks>
 /// <example>
 /// <code>
-/// // 注册到依赖注入容器（持久化 SPI —— 跨进程/跨实例场景；进程内缓存请实现 ITokenCache&lt;T&gt;，
-/// // 二者组合经 TokenStoreBackedTokenCache&lt;T&gt; 桥接进入管理器管线）
 /// services.AddSingleton&lt;ITokenStore, MemoryTokenStore&gt;();
-///
-/// // 使用存储
 /// var store = serviceProvider.GetRequiredService&lt;ITokenStore&gt;();
 /// await store.SetAccessTokenAsync("TenantAccessToken", "access_token_value", 3600);
 /// var token = await store.GetAccessTokenAsync("TenantAccessToken");
@@ -50,15 +36,9 @@ public class MemoryTokenStore : ITokenStore
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>访问令牌字符串，如果不存在或已过期则返回 null。</returns>
     /// <remarks>
-    /// <para>此方法会自动检查令牌的过期时间，如果令牌已过期则返回 null 并从存储中移除。</para>
-    /// <para>
-    /// <b>弱一致声明（仅 netstandard2.0）</b>：netstandard2.0 缺少
-    /// <c>TryRemove(KeyValuePair&lt;TKey, TValue&gt;)</c> 条件移除重载，该目标框架下过期移除退化为
-    /// 无条件按 key 移除。若恰有并发 <see cref="SetAccessTokenAsync"/> 在同一时刻写入新令牌，
-    /// 新条目可能被本次移除误删（读方看到暂时缺失，而非错误令牌——不会产生越权/串号）。
-    /// 该弱一致窗口由调用方下次 Set 或刷新流程自然恢复，故不做锁内复查（引入全局锁的代价高于收益）。
-    /// net5.0 及以上目标框架走按引用比对的条件移除，无此窗口。
-    /// </para>
+    /// 过期令牌按不存在处理，读取时移除。
+    /// netstandard2.0 无按引用条件移除重载，过期移除退化为按 key 移除：并发写入的新条目可能被误删，
+    /// 读方看到暂时缺失而非错误令牌，由下次写入自然恢复；net5.0 及以上无此窗口。
     /// </remarks>
     public virtual Task<string?> GetAccessTokenAsync(string tokenType, CancellationToken cancellationToken = default)
     {
@@ -68,7 +48,7 @@ public class MemoryTokenStore : ITokenStore
             {
                 return Task.FromResult<string?>(entry.AccessToken);
             }
-            // NEW-修复：过期则移除，与文档承诺一致
+            // 过期则移除
 #if NET5_0_OR_GREATER
             // 条件移除：按引用比对，仅当条目仍是我们读到的那个实例时才移除
             _store.TryRemove(new KeyValuePair<string, TokenEntry>(tokenType, entry));

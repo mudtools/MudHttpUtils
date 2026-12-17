@@ -289,7 +289,7 @@ internal class HttpInvokeRegistrationGenerator : HttpInvokeBaseSourceGenerator
     }
 
     /// <summary>
-    /// [F7] 解析注册代码的命名空间：AssemblyName 参与拼接时，逐段校验合法 C# 标识符。
+    /// 解析注册代码的命名空间：AssemblyName 参与拼接时，逐段校验合法 C# 标识符。
     /// 非法/为空时回退到 <see cref="FallbackNamespace"/>，避免产出非法 C#。
     /// </summary>
     private static string ResolveRegistrationNamespace(Compilation compilation)
@@ -333,7 +333,7 @@ internal class HttpInvokeRegistrationGenerator : HttpInvokeBaseSourceGenerator
     /// 仅在 net5.0+ 下生成 ModuleInitializer；netstandard2.0 生成普通静态方法（需手动调用）。
     /// 工厂委托内部构造 DefaultHttpRequestExecutor 等依赖。
     /// <para>
-    /// v3.4 修正（L-11）：仅对默认模式（无 TokenManagerType 且无 HttpClientType）的接口生成注册代码。
+    /// 仅对默认模式（无 TokenManagerType 且无 HttpClientType）的接口生成注册代码。
     /// HttpClient / TokenManager 模式的实现类构造函数需要用户自定义类型，工厂委托无法构造，需通过 DI 容器使用。
     /// </para>
     /// </summary>

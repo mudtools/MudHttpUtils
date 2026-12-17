@@ -10,18 +10,10 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 键控锁表：锁生命周期的单一实现。
+/// 按键维护互斥信号量的锁表。
 /// </summary>
 /// <remarks>
-/// 设计要点：
-/// <list type="bullet">
-/// <item><description><c>Retired</c> <b>先于</b>移除设置：使 <c>AcquireAsync</c> 取到"已退休条目"的窗口无害（递减计数后重试）。</description></item>
-/// <item><description><c>Waiters == 0</c> 才允许从字典移除，消除"移除在途锁"缺陷。</description></item>
-/// <item><description><b>不 Dispose <c>SemaphoreSlim</c></b> 是刻意决策：在途 <c>Dispose</c> 与 <c>Release</c> 并存会抛
-/// <c>ObjectDisposedException</c>，破坏"Dispose 后允许在途请求完成、其 Release 不抛异常"的契约。</description></item>
-/// <item><description>删除 <c>Lazy</c> 后不再需要 <c>LazyThreadSafetyMode</c> 论证；
-/// <c>GetOrAdd</c> 的工厂多执行安全（仅多分配临时 <c>Entry</c> 实例，互斥不受影响）。</description></item>
-/// </list>
+/// 条目仅在无等待者时移除；SemaphoreSlim 不随表释放，以保证 Dispose 后在途 Releaser 的 Release 安全。取到已退休条目时必须放弃并重取。
 /// </remarks>
 internal sealed class KeyedLockTable : IDisposable
 {
@@ -32,12 +24,7 @@ internal sealed class KeyedLockTable : IDisposable
     /// 退休分支退避上限（毫秒）。
     /// </summary>
     /// <remarks>
-    /// 缺陷（现状）：固定 1ms 退避在"清理 Timer 对<b>在途刷新</b>调用 <see cref="TryRetire"/>"
-    /// （<c>TokenManagerBase</c> 的维护回调）场景下会被放大 —— 刷新最长可达
-    /// <c>RefreshTimeoutSeconds</c>（默认 30s），期间<b>每个</b>等待者约产生 3 万次
-    /// <see cref="Task.Delay(int, CancellationToken)"/> 分配与线程池唤醒。
-    /// 指数退避（1→2→4→8→16→32→50ms）把该量级压到约 <b>600 次</b>（降幅 ≈ 98%），
-    /// 而<b>不改动 retire 协议与互斥不变式</b>。
+    /// 退休条目仍被持有时，等待者按指数退避重试，单次等待以本值为上界，避免长刷新期间紧循环空转。
     /// </remarks>
     private const int MaxRetryBackoffMilliseconds = 50;
 
@@ -59,8 +46,7 @@ internal sealed class KeyedLockTable : IDisposable
     internal IEnumerable<string> Keys => _entries.Keys;
 
     /// <summary>
-    /// SR-C1（P1.1）测试观测钩子：退休分支进入异步退避的累计次数（Interlocked 计数）。
-    /// 供并发用例断言"等待期间重试次数有界"。
+    /// 退休分支进入异步退避的累计次数（Interlocked 计数）。
     /// </summary>
     internal long SpinRetries;
 
@@ -102,25 +88,19 @@ internal sealed class KeyedLockTable : IDisposable
                 continue;   // 本方已帮助移除，下一轮必得新条目，立即重试
             }
 
-            // SR-C1（P1.1）修复：退休条目仍被持有/等待时，异步退避后重试。
-            // 原实现为无让步 while(true) 紧循环——持锁刷新可达 30s+（RefreshTimeoutSeconds），
-            // 期间所有并发等待者持续烧 CPU（近似活锁）。retire 协议的正确性前提
-            // （"取到退休条目必须放弃并重取新条目"，防孤儿竞态破坏互斥）不可移除，
-            // 缺陷仅在于重试无退避。OCE 经 ct 自然传播，与既有取消语义一致。
+            // 退休条目仍被持有/等待时，异步退避后重试；取消经 cancellationToken 自然传播。
             var retryIndex = Interlocked.Increment(ref SpinRetries);
             await Task.Delay(BackoffFor(retryIndex), cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// R-P2-02：退休分支的指数退避时长（毫秒）：1, 2, 4, 8, 16, 32, 50, 50, ...
+    /// 计算退休分支第 <paramref name="retryIndex"/> 次重试的退避毫秒数，指数增长并以 <see cref="MaxRetryBackoffMilliseconds"/> 封顶。
     /// </summary>
-    /// <param name="retryIndex">累计重试序号（由 <see cref="SpinRetries"/> 提供，恒 ≥ 1）。</param>
+    /// <param name="retryIndex">累计重试序号，恒 ≥ 1。</param>
     /// <returns>本次退避毫秒数，上界为 <see cref="MaxRetryBackoffMilliseconds"/>。</returns>
     /// <remarks>
-    /// 移位量封顶 6（1 &lt;&lt; 6 = 64 已超过上限），既保证上界正确也规避 <c>&gt;&gt;</c> 的溢出语义依赖。
-    /// 单次退避有界 ⇒ 与既有 <c>KeyedLockTableBackoffTests</c> 的"退避存在且有界"断言一致。
-    /// <para>internal（而非 private）：使退避<b>序列</b>可被精确断言，避免只能依赖计时推断的脆弱测试。</para>
+    /// 移位量封顶 6，保证上界正确且不依赖移位溢出语义。
     /// </remarks>
     internal static int BackoffFor(long retryIndex)
     {
@@ -131,7 +111,7 @@ internal sealed class KeyedLockTable : IDisposable
     }
 
     /// <summary>
-    /// R-P2-02 测试观测钩子：当前配置下的最大单次退避（毫秒），供测试断言"退避有界"而无需硬编码常量。
+    /// 当前配置下的最大单次退避毫秒数。
     /// </summary>
     internal static int MaxBackoffMillisecondsForTest => MaxRetryBackoffMilliseconds;
 
@@ -187,8 +167,7 @@ internal sealed class KeyedLockTable : IDisposable
     }
 
     /// <summary>
-    /// 释放资源：将所有条目标记为已退休并清空字典。刻意不 Dispose <c>SemaphoreSlim</c>：
-    /// 在途 Releaser 的 Release 必须安全。
+    /// 释放资源：将所有条目标记为已退休并清空字典。不释放 SignalSlim，以保证在途 Releaser 的 Release 安全。
     /// </summary>
     public void Dispose()
     {

@@ -8,45 +8,20 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记接口或方法，指示 HTTP 请求不会在错误状态码时抛出异常。
+/// 标注接口或方法允许任意 HTTP 状态码。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 默认情况下，当 HTTP 响应的状态码表示错误（4xx 或 5xx）时，生成的代码会抛出异常。
-/// 应用此特性后，错误状态码不再抛出异常，而是返回响应内容。
-/// </para>
-/// <para>
-/// 建议与 <see cref="Mud.HttpUtils.Response{T}"/> 返回类型配合使用，
-/// 以便同时获取状态码和响应内容。
-/// </para>
-/// <para>
-/// 应用于接口级别时，该接口中所有方法均允许任何状态码。
-/// 应用于方法级别时，仅该方法允许任何状态码，方法级别的设置覆盖接口级别。
-/// </para>
+/// 未标注时 4xx/5xx 状态码会抛出异常；标注后返回响应内容而不抛出。
+/// 建议配合 <see cref="Mud.HttpUtils.Response{T}"/> 返回类型以同时取得状态码。
+/// 方法级标注覆盖接口级。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 接口级别：所有方法均允许任何状态码
 /// [HttpClientApi]
 /// [AllowAnyStatusCode]
 /// public interface IUserApi
 /// {
-///     [Get("/api/users/{id}")]
-///     Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
+///     [Get("/api/users/{id}")] Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
 /// }
-/// 
-/// // 方法级别：仅该方法允许任何状态码
-/// [HttpClientApi]
-/// public interface IUserApi
-/// {
-///     [AllowAnyStatusCode]
-///     [Get("/api/users/{id}")]
-///     Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
-/// 
-///     [Post("/api/users")]
-///     Task&lt;User&gt; CreateUserAsync([Body] User user);
-/// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class AllowAnyStatusCodeAttribute : Attribute

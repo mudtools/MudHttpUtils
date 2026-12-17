@@ -8,29 +8,12 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 架构不变式 I2：令牌刷新环境标记 —— 刷新的 HTTP 调用链上禁止再次进入令牌恢复。
+/// 标记当前异步流是否处于令牌刷新调用栈内。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 缺陷路径：若 OAuth2 令牌端点所使用的 <see cref="System.Net.Http.HttpClient"/> 也挂载了
-/// <see cref="TokenRecoveryDelegatingHandler"/>，令牌端点的 401 会重新进入
-/// <see cref="TokenRecoveryExecutor"/>，计算出<b>同一个去重键</b>并在
-/// <c>RefreshDedupTable</c> 命中"在途未完成"条目 → <c>await existing.Task</c> 即等待自身 → <b>永久挂起</b>。
-/// </para>
-/// <para>
-/// 本标记以 <see cref="AsyncLocal{T}"/> 深度计数实现跨层（HTTP 管道 ↔ 令牌管理）熔断：
-/// 随异步流向下传播，对任意 <see cref="ITokenManager"/> 实现与任意 <see cref="System.Net.Http.HttpClient"/>
-/// （含第三方注入）统一生效，且<b>零公共 API 变化</b>、零堆分配。
-/// </para>
-/// <para>
-/// 语义即"我正处于刷新调用栈内"，因此守卫只能置于<b>刷新入口</b>（<c>Refresh*WithIsolationAsync</c>）、
-/// 短路只能置于<b>恢复入口</b>（<c>TokenRecoveryExecutor.ExecuteAsync</c> 首行）。
-/// </para>
-/// <para>
-/// <b>残留缺口（已记录，非缺陷）</b>：若第三方 <see cref="ITokenManager"/> 实现不响应
-/// <see cref="CancellationToken"/>，硬超时只能让<b>等待者</b>离开，刷新任务本身仍挂起，
-/// 该异步流上的深度直到任务结束才释放 —— 因该流已被挂起且不会被后续请求复用，无正确性影响。
-/// </para>
+/// 刷新所用的 HTTP 调用链上必须禁止再次进入令牌恢复，否则令牌端点的 401 会等待自身刷新任务而永久挂起。
+/// 以 <see cref="AsyncLocal{T}"/> 深度计数实现，随异步流传播，对任意 <see cref="ITokenManager"/> 与任意 <see cref="System.Net.Http.HttpClient"/> 生效。
+/// 守卫置于刷新入口、短路置于恢复入口；深度只在同一异步流内有效。
 /// </remarks>
 internal static class TokenRefreshAmbient
 {
@@ -42,7 +25,7 @@ internal static class TokenRefreshAmbient
     /// <summary>
     /// 进入一次刷新作用域；<see cref="Scope"/> 释放后恢复进入前的深度。
     /// </summary>
-    /// <returns>应在刷新全程（含失效 + 刷新）以 <c>using</c> 持有的作用域句柄。</returns>
+    /// <returns>应在刷新全程（含失效与刷新）内持有的作用域句柄。</returns>
     internal static Scope Enter()
     {
         var previous = s_depth.Value;
@@ -51,7 +34,7 @@ internal static class TokenRefreshAmbient
     }
 
     /// <summary>
-    /// 刷新作用域句柄。<see cref="Dispose"/> 恢复<b>捕获的</b>先前深度（而非无条件递减），
+    /// 刷新作用域句柄。<see cref="Dispose"/> 恢复捕获的先前深度（而非无条件递减），
     /// 保证父上下文与并行子分支的深度互不污染。
     /// </summary>
     internal readonly struct Scope : IDisposable

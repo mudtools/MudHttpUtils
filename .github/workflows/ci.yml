@@ -180,6 +180,30 @@ jobs:
         run: ./Tools/check-package-version-consistency.ps1
 
   # ──────────────────────────────────────────────
+  # 文档注释预算门禁（注释规范 §2.5）
+  # ──────────────────────────────────────────────
+  # 纯静态扫描（不 restore、不联网）：单成员文档块 >25 行、<b> 强调、内部追踪号、
+  # 变更叙事 → error；块 >12 行、文档内嵌实现代码 → warn。
+  # 存量经 scripts/comment-budget-baseline.json 按「文件 × 规则」豁免，只判定新增；
+  # 基线重建：pwsh scripts/check-comment-budget.ps1 -UpdateBaseline（先清理再重建，勿直接放宽）。
+  # 规则自检：-SelfTest（内置正/负样例，防止正则本身失效而门禁恒绿）。
+  comment-budget:
+    name: 文档注释预算
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify rule self-test
+        shell: pwsh
+        run: ./scripts/check-comment-budget.ps1 -SelfTest
+
+      - name: Check comment budget
+        shell: pwsh
+        run: ./scripts/check-comment-budget.ps1
+
+  # ──────────────────────────────────────────────
   # PublicAPI 契约门禁（H-4）
   # ──────────────────────────────────────────────
   # 以 -p:PublicApiStrictMode=true 构建全部发布库 × 各自 TFM。

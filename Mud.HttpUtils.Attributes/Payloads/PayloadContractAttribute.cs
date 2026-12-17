@@ -10,22 +10,12 @@ using System;
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 声明「本类是外部报文的强类型载荷」，并驱动 <c>PayloadFieldMapGenerator</c> 生成
-/// <c>public static IPayloadFieldMap&lt;T&gt; PayloadFieldMap</c> 成员。
+/// 声明类为外部报文的强类型载荷。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>本特性即渐进迁移开关</b>：标注即生成、移除即回到手写链，无需编译期条件符号；
-/// 消费方可按载荷类逐个迁移（同一提交内「加特性 + 删手写链」）。
-/// </para>
-/// <para>
-/// 目标类必须是 <c>partial</c>（生成物为 <c>partial</c> 成员），
-/// 且不得同时声明手写的 <c>PayloadFieldMap</c> 成员（否则报告 <c>PAYLOAD008</c>，
-/// 不报则表现为裸 <c>CS0102</c>）。
-/// </para>
-/// <para>
-/// 不支持的类形态：泛型类、嵌套类、<c>record</c>、非 <c>class</c>（报告 <c>PAYLOAD009</c>）。
-/// </para>
+/// 标注即由生成器产出 PayloadFieldMap 静态成员，可按载荷类逐个启用。
+/// 目标类须为 partial 且不得手写同成员，否则报告诊断。
+/// 泛型类、嵌套类、record 与非 class 形态不受支持。
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
 public sealed class PayloadContractAttribute : Attribute

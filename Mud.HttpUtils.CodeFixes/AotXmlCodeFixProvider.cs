@@ -23,9 +23,9 @@ namespace Mud.HttpUtils.CodeFixes;
 /// （见 <c>AotXmlRejectionAnalyzer</c> 的"诊断定位契约"）：
 /// </para>
 /// <list type="number">
-/// <item><b>特性级</b>：XML 判定来源于 <c>[SerializationMethod(SerializationMethod.Xml)]</c> →
+/// <item>特性级：XML 判定来源于 <c>[SerializationMethod(SerializationMethod.Xml)]</c> →
 /// 将 <c>SerializationMethod.Xml</c> 替换为 <c>SerializationMethod.Json</c>。</item>
-/// <item><b>方法级</b>：XML 来源于响应/Body 的 content-type（无特性）→ 在方法上补写
+/// <item>方法级：XML 来源于响应/Body 的 content-type（无特性）→ 在方法上补写
 /// <c>[SerializationMethod(SerializationMethod.Json)]</c> 显式声明 JSON。</item>
 /// </list>
 /// </summary>

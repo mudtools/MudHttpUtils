@@ -11,31 +11,16 @@ public partial class DefaultAppManager<TAppContext>
     where TAppContext : IMudAppContext
 {
     /// <summary>
-    /// 被替换/移除的旧上下文<b>延迟释放</b>窗口。派生类可覆写；<c>TimeSpan.Zero</c> 或负值表示立即释放。
+    /// 被替换或移除的旧上下文延迟释放窗口，<c>TimeSpan.Zero</c> 或负值表示立即释放。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>AM2-10</b>：<see cref="UpdateApp"/> / <see cref="RegisterApp"/>（覆盖）/ <see cref="RemoveApp"/>
-    /// 三条路径此前<b>直接丢弃</b>旧实例（<c>RegisterApp</c> 的历史注释明确写着"由 GC 回收"），
-    /// 与 <c>AppContextFactoryExtensions.CreateAppScope()</c> 的官方用法（per-app <c>IServiceScope</c>）
-    /// 组合时会造成 scope / handler / timer 永久泄漏：<c>IServiceScope</c>、<c>HttpClient</c>、
-    /// <c>Timer</c> 均实现 <see cref="IDisposable"/>，GC 不会释放其中的非托管句柄与注册的计时器。
-    /// </para>
-    /// <para>
-    /// <b>为什么默认 60 秒而不是立即释放</b>：<c>RegisterApp</c> 的历史注释记录了当初"立即 Dispose 导致
-    /// 在途 HTTP 请求抛 <c>ObjectDisposedException</c>"的真实回归。延迟窗口覆盖典型请求时长，
-    /// 既回收资源又不破坏在途请求。
-    /// </para>
-    /// <para>
-    /// <b>为什么不用常驻 <c>Timer</c> + 队列</b>：`Environment.TickCount64` 不在 netstandard2.0 目标内，
-    /// 且常驻 <c>Timer</c> 需要 owner 显式释放（<c>DefaultAppManager</c> 无 <see cref="IDisposable"/> 契约）
-    /// —— 那会把"减少泄漏"变成"以泄漏换泄漏"。一次性延迟续延零常驻状态。
-    /// </para>
+    /// 延迟覆盖典型请求时长，避免在途请求因上下文提前释放而失败。
+    /// 派生类可覆盖本值调整窗口。
     /// </remarks>
     protected virtual TimeSpan RetireDelay => TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// 延迟释放不再被注册表持有的上下文实例（尽力而为，失败只上报不抛出）。
+    /// 延迟释放不再被注册表持有的上下文，尽力而为，失败只上报。
     /// </summary>
     /// <param name="context">旧上下文；<c>null</c> 或未实现 <see cref="IDisposable"/> 时为空操作。</param>
     private void Retire(TAppContext? context)
@@ -63,9 +48,9 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// 释放并上报失败。<b>不上抛</b>：释放是"尽力而为"，其失败绝不能把已提交的配置变更表现为失败
-    /// （与 <see cref="OnConfigurationChanged"/> 的订阅者异常隔离同口径）。
+    /// 释放并上报失败，不上抛。
     /// </summary>
+    /// <remarks>释放失败不得把已提交的配置变更表现为失败，异常经诊断委托上报。</remarks>
     private static void DisposeRetired(string? appKey, IDisposable disposable)
     {
         try

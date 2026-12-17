@@ -8,28 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// <see cref="TokenRecoveryOptions"/> 的<b>纯 DTO 投影</b>——只含可被配置绑定源生成器
+/// <see cref="TokenRecoveryOptions"/> 的纯 DTO 投影——只含可被配置绑定源生成器
 /// （<c>EnableConfigurationBindingGenerator=true</c>）完整支持的成员（基元 / 字符串 / 枚举）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>解决什么</b>：<see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 是<b>接口类型</b>属性，
-/// 下游启用绑定源生成器后，为 <c>TokenRecoveryOptions</c> 生成绑定代码会在<b>下游编译单元</b>产出
-/// <c>SYSLIB1100</c> / <c>SYSLIB1101</c>（生成器无法为不可绑定成员生成代码），且该诊断无法用
-/// <c>#pragma</c> 抑制，只能项目级 <c>NoWarn</c>。
-/// 下游改为"绑定本类型 + <see cref="TokenRecoveryOptionsExtensions.Apply"/>"即可消除诊断，
-/// 同时不再依赖运行时反射绑定（AOT 友好）。
-/// </para>
-/// <para>
-/// <b>契约</b>：本类型与 <see cref="TokenRecoveryOptions"/> 的基元成员<b>逐字段同名同默认值</b>；
-/// <c>Apply</c> 逐字段赋值（赋值经 <see cref="TokenRecoveryOptions"/> 的 setter 校验，
-/// 非法值仍抛 <see cref="ArgumentOutOfRangeException"/> / <see cref="ArgumentException"/>）。
-/// </para>
-/// <para>
-/// <b>不包含</b>：<see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 与
-/// <see cref="TokenRecoveryOptions.AdditionalTokenInvalidationDetectors"/> —— 二者属<b>编程式注入面</b>，
-/// 不参与配置绑定（与 <see cref="EnhancedHttpClientOptions"/> 的既有约定一致）。
-/// </para>
+/// 与 <see cref="TokenRecoveryOptions"/> 的同名成员默认值一致，经 <see cref="TokenRecoveryOptionsExtensions.Apply"/> 赋值并沿用其校验。委托与判定器成员不在本类型内，属编程式注入面。
 /// </remarks>
 public sealed class TokenRecoveryConfiguration
 {

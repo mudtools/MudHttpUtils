@@ -18,7 +18,7 @@ namespace Mud.HttpUtils;
 /// <para>
 /// 原管道把引用型 <see cref="AnalyzerConfigOptionsProvider"/> 直接 <c>Combine</c> 进增量图：
 /// IDE 每次编译即使配置值不变，只要 Provider 实例被重建就会使下游全部 <c>Modified</c>（缓存全量失效）。
-/// 本快照把影响生成内容的全部关键配置值抽成 <b>值相等</b> 输入：值不变即 <c>Cached</c>，
+/// 本快照把影响生成内容的全部关键配置值抽成 值相等 输入：值不变即 <c>Cached</c>，
 /// 配置值真正变化时才 <c>Modified</c>——与 05/06 册的 salt 设计（值化失效信号）一致。
 /// </para>
 /// <para>

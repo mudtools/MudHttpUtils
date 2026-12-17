@@ -11,7 +11,7 @@ namespace Mud.HttpUtils;
 /// IP 地址准入策略（M2-#8：SSRF 连接期校验）。
 /// </summary>
 /// <remarks>
-/// <para>实现方据此判定"实际建连的 IP"是否允许访问。策略在 <b>连接期</b> 执行（而非 URL 校验期），
+/// <para>实现方据此判定"实际建连的 IP"是否允许访问。策略在 连接期 执行（而非 URL 校验期），
 /// 因此不受 DNS rebinding TOCTOU 影响 —— 见 <c>SsrfSafeSocketsHttpHandler</c>（net6.0+ 专属类型）。</para>
 /// <para>默认实现 <see cref="DefaultIpAddressPolicy"/> 拒绝私网/回环/链路本地地址；
 /// 如需放行特定网段（如本地调试的 localhost），请自行注册 <see cref="IIpAddressPolicy"/> 替换。</para>

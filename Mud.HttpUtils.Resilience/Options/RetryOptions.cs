@@ -55,11 +55,8 @@ public class RetryOptions
     /// 获取或设置是否在重试退避中加入随机抖动（Jitter）。默认 true。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 抖动范围为 <c>[0, 基础退避/4)</c>，用于避免多实例高并发下的"重试风暴"（Thundering Herd）。
-    /// 全局重试与方法级（<c>[Retry]</c> 特性）重试共用本配置。
-    /// </para>
-    /// <para>设为 false 可恢复纯指数/固定退避（仅建议测试断言时使用）。</para>
+    /// 抖动幅度为基础退避的四分之一，用于避免多实例高并发下的重试风暴；全局重试与方法级重试共用本配置。
+    /// 设为 false 时使用纯指数或固定退避。
     /// </remarks>
     public bool UseJitter { get; set; } = true;
 
@@ -67,11 +64,8 @@ public class RetryOptions
     /// 获取或设置是否允许对非幂等 HTTP 方法（POST/PATCH 等未在 <see cref="RetryableHttpMethods"/> 中的方法）重试。默认 false。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 默认关闭：非幂等请求重试可能导致重复提交（如下单、扣款）。
-    /// 需要显式为特定接口开启时，使用 <c>[Retry(AllowNonIdempotent = true)]</c> 特性（方法级），
-    /// 或设置本属性（全局）。跳过重试的请求仍受超时与熔断策略保护。
-    /// </para>
+    /// 默认关闭：非幂等请求重试可能导致重复提交。可按方法级 [Retry] 特性的 AllowNonIdempotent，
+    /// 或设置本属性（全局）开启；跳过重试的请求仍受超时与熔断策略保护。
     /// </remarks>
     public bool AllowNonIdempotentRetry { get; set; }
 
@@ -81,7 +75,7 @@ public class RetryOptions
     /// </summary>
     /// <remarks>
     /// 仅当 <see cref="AllowNonIdempotentRetry"/> 为 false 时生效；
-    /// 方法级 <c>[Retry(AllowNonIdempotent = true)]</c> 标记的请求不受本集合约束。
+    /// 方法级 [Retry] 特性标记的请求不受本集合约束。
     /// </remarks>
     public HashSet<string> RetryableHttpMethods { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -98,7 +92,7 @@ public class RetryOptions
     /// <item><description>int: 当前重试次数（从 1 开始）</description></item>
     /// <item><description>TimeSpan: 本次重试的延迟时间</description></item>
     /// </list>
-    /// <para><b>注意</b>：此属性为委托类型，仅支持通过 <c>Action&lt;ResilienceOptions&gt;</c> 委托进行代码配置，无法通过 <c>IConfiguration</c> / <c>appsettings.json</c> 绑定。</para>
+    /// <para>此属性为委托类型，仅支持代码配置，无法通过配置文件绑定。</para>
     /// </remarks>
     public Func<Exception?, int, TimeSpan, Task>? OnRetry { get; set; }
 }

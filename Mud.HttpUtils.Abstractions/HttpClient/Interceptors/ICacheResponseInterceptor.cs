@@ -8,40 +8,19 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 缓存响应拦截器接口，继承自 <see cref="IHttpResponseInterceptor"/>，提供HTTP响应的缓存管理能力。
+/// 在响应拦截管道中提供响应缓存读写能力。
 /// </summary>
 /// <remarks>
-/// 该接口实现了响应缓存的完整生命周期管理，包括缓存的读取、写入和删除操作。
-/// 支持绝对过期和滑动过期两种策略，适用于需要减少重复HTTP请求、提高响应速度的场景。
-/// <para>
-/// 实现注意事项：
-/// <list type="bullet">
-///   <item>缓存实现应该是线程安全的</item>
-///   <item>应考虑内存使用限制，避免缓存过大导致内存溢出</item>
-///   <item>对于敏感数据，应谨慎使用缓存或进行加密处理</item>
-/// </list>
-/// </para>
+/// 同时暴露 <see cref="IHttpResponseInterceptor"/> 与 <see cref="IHttpResponseCache"/>；实现须线程安全并自行约束内存占用，敏感响应不应明文缓存。
 /// </remarks>
 /// <example>
 /// <code>
-/// // 在拦截器中使用缓存
-/// public class MyCacheInterceptor : ICacheResponseInterceptor
+/// if (cacheInterceptor.TryGet(cacheKey, out string? cached))
 /// {
-///     public async Task InterceptResponseAsync(HttpResponseMessage response, CancellationToken ct)
-///     {
-///         if (TryGetCached(response.RequestMessage.RequestUri.ToString(), out string? cachedResponse))
-///         {
-///             // 使用缓存的响应
-///             response.Content = new StringContent(cachedResponse);
-///         }
-///         else
-///         {
-///             // 发送请求并缓存结果
-///             var content = await response.Content.ReadAsStringAsync(ct);
-///             Set(response.RequestMessage.RequestUri.ToString(), content, 300); // 缓存5分钟
-///         }
-///     }
+///     return cached;
 /// }
+///
+/// cacheInterceptor.Set(cacheKey, response, TimeSpan.FromMinutes(5));
 /// </code>
 /// </example>
 /// <seealso cref="IHttpResponseInterceptor"/>

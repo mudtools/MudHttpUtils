@@ -8,35 +8,19 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记接口的基础路径前缀，应用于所有方法的 URL 构建。
+/// 标注接口所有方法共用的路径前缀。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于接口上，指定该接口所有方法的统一路径前缀。
-/// Base Path 可以包含占位符（如 {tenantId}），通过接口级 Path 属性或方法参数提供值。
-/// </para>
-/// <para>
-/// 完整的请求 URL 构建规则：
-/// <list type="bullet">
-/// <item>正常情况：[Base Address] + [Base Path] + [Method Path]</item>
-/// <item>Method Path 以 / 开头：[Base Address] + [Method Path]（忽略 Base Path）</item>
-/// <item>Method Path 是绝对 URL：[Method Path]（忽略 Base Address 和 Base Path）</item>
-/// </list>
-/// </para>
+/// 前缀可含占位符，其值由接口级路径参数或方法参数提供。
+/// URL 拼装顺序为基地址 + 基础路径 + 方法路径；方法路径以 / 开头时忽略基础路径，为绝对 URL 时忽略前两者。
 /// </remarks>
 /// <example>
-/// <code>
-/// [HttpClientApi(HttpClient = "IEnhancedHttpClient")]
+/// [HttpClientApi]
 /// [BasePath("api/v1")]
 /// public interface IUserApi
 /// {
-///     [Get("users/{id}")]  // 实际路径: /api/v1/users/{id}
-///     Task&lt;User&gt; GetUserAsync([Path] int id);
-///     
-///     [Get("/admin/users")]  // 以 / 开头，忽略 BasePath，实际路径: /admin/users
-///     Task&lt;List&lt;User&gt;&gt; GetAllUsersAsync();
+///     [Get("users/{id}")] Task&lt;User&gt; GetUserAsync([Path] int id);
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class BasePathAttribute : Attribute

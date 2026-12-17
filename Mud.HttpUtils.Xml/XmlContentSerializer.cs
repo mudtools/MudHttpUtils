@@ -17,7 +17,7 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Native AOT 注意</b>：<c>XmlSerializer</c> 在运行时生成动态程序集，
+/// Native AOT 注意：<c>XmlSerializer</c> 在运行时生成动态程序集，
 /// 在 Native AOT 下不支持。已标注 <c>[RequiresDynamicCode]</c> 和 <c>[RequiresUnreferencedCode]</c>。
 /// AOT 场景应使用 JSON 序列化（<c>SystemTextJsonContentSerializer</c> + <c>JsonSerializerContext</c>）。
 /// </para>
@@ -48,10 +48,11 @@ public class XmlContentSerializer : IHttpContentSerializer
     }
 
     /// <summary>
-    /// 取类型对应的 <see cref="XmlSerializer"/>（实例级缓存，P3-1）。
-    /// 全部使用单参 <c>new XmlSerializer(Type)</c> 构造（无 XmlRootAttribute 重载），
-    /// 按 Type 缓存语义安全。
+    /// 取类型对应的序列化器（实例级缓存）。
     /// </summary>
+    /// <remarks>
+    /// 均以单参构造创建并按类型缓存，故缓存语义安全。
+    /// </remarks>
     private XmlSerializer GetOrAddSerializer(Type type)
         => _serializerCache.GetOrAdd(type, static t => new XmlSerializer(t));
 

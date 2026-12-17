@@ -17,18 +17,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// AOT004 / AOT005 / AOT006 诊断分析器：检测 [HttpClientApi] 接口方法的请求/响应 DTO 与
-/// [HttpJsonSerializable] 类型是否被任何已引用的 JsonSerializerContext 覆盖。
+/// 校验 AOT 场景下 DTO 的 Context 覆盖。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 本分析器为<b>纯函数</b>：输入 <see cref="Compilation"/>，输出 <see cref="Diagnostic"/> 集合，
-/// 不依赖 <c>SourceProductionContext</c>，因此可被单元测试直接调用（无需构造 GeneratorDriver）。
-/// 生成器负责把返回的诊断上报。
-/// </para>
-/// <para>
-/// 覆盖集合的收集支持 IDE（<c>CompilationReference</c>）与 CLI（<c>PortableExecutableReference</c>）
-/// 两种引用形态，并递归命名空间，避免"DTO + Context 在依赖包"场景下的漏报/误报。
+/// 纯函数式：输入 <see cref="Compilation"/>，输出 AOT004/AOT005/AOT006 诊断，由生成器负责上报。
+/// 覆盖集合在 IDE 与 CLI 两种引用形态下均递归命名空间，依赖包内的 DTO 与 Context 一并计入。
 /// </para>
 /// </remarks>
 internal static class AotDtoCoverageAnalyzer
@@ -44,12 +38,13 @@ internal static class AotDtoCoverageAnalyzer
     // 序列化方式改为按 AttributeClass.Name 匹配（见 GetMethodSerializationMethod），不再需要完全限定名。
 
     /// <summary>
-    /// 读取方法的 SerializationMethod（从 [SerializationMethod] 特性，方法级优先于接口级默认值）。
-    /// 返回 "Json" / "Xml" / "FormUrlEncoded"。默认 "Json"。
+    /// 解析方法的序列化方式名。
     /// </summary>
     /// <remarks>
-    /// 枚举名映射统一委托给 <see cref="MethodAnalyzer.ReadSerializationMethodName"/>（单一事实源），
-    /// 避免"枚举数值字符串 vs 枚举名"再次分叉。
+    /// <para>
+    /// 方法级特性优先于接口级默认值；返回 Json、Xml 或 FormUrlEncoded，无声明时为 Json。
+    /// 枚举名映射统一委托 <see cref="MethodAnalyzer.ReadSerializationMethodName"/>。
+    /// </para>
     /// </remarks>
     internal static string GetMethodSerializationMethod(IMethodSymbol method)
     {
@@ -68,14 +63,13 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [修复] 继承方法的 SerializationMethod 判定——与生成器语义对齐（勘误）：
-    /// 生成器的 <c>GeneratorContext.InterfaceAttributes</c> 仅取派生接口自身特性，接口级
-    /// <c>[SerializationMethod]</c> 不随继承生效，取值顺序为「方法级 → 派生接口级 → 默认 Json」。
+    /// 解析继承方法对派生接口的序列化方式名。
     /// </summary>
     /// <remarks>
-    /// 不能直接复用 <see cref="GetMethodSerializationMethod"/>：它读取 <c>method.ContainingType</c>
-    ///（对继承方法即<b>基接口</b>）的接口级特性，会把基接口的接口级 Xml 当作 JSON 豁免依据，
-    /// 而生成器对继承方法实际走 Json 管线 → AOT004 漏报。
+    /// <para>
+    /// 取值顺序为方法级、派生接口级、默认 Json：接口级特性不随继承生效，与生成器一致。
+    /// 不可改用 <see cref="GetMethodSerializationMethod"/>，它读基接口级特性会把 Xml 当成 Json 豁免。
+    /// </para>
     /// </remarks>
     private static string GetInheritedMethodSerializationMethod(IMethodSymbol baseMethod, INamedTypeSymbol derivedInterface)
     {
@@ -94,9 +88,13 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// 构造用于 CodeFix 的诊断属性，携带待覆盖类型的完全限定名，
-    /// 使 <c>Mud.HttpUtils.CodeFixes</c> 中的修复器能精确获知需要加入 JsonSerializerContext 的类型。
+    /// 构造诊断属性，携带待覆盖类型的完全限定名。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 键为 TypeFullName，供 CodeFixes 精确解析需加入 JsonSerializerContext 的类型。
+    /// </para>
+    /// </remarks>
     private static ImmutableDictionary<string, string?> TypeProps(INamedTypeSymbol type)
     {
         // [Phase4 修复 5.1] 值类型改为 string?（CS8620）：Diagnostic.Create 的 properties 形参为
@@ -110,9 +108,8 @@ internal static class AotDtoCoverageAnalyzer
     /// </summary>
     /// <param name="compilation">编译单元。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <param name="forceRun">[T6] 强制运行覆盖分析（opt-in）：当 DTO + Context 均在引用程序集（共享包）
-    /// 而本编译单元不声明 Context 时，默认不检查；设为 true 时跳过 hasLocalContext 门控。</param>
-    /// <returns>诊断集合（无问题或未配置 Context 时为空）。</returns>
+    /// <param name="forceRun">为 true 时跳过本地 Context 门控，检查仅存在于引用程序集的 DTO。</param>
+    /// <returns>诊断集合；无问题或未配置 Context 时为空。</returns>
     public static ImmutableArray<Diagnostic> Analyze(Compilation compilation, CancellationToken cancellationToken, bool forceRun = false)
     {
         // [Phase2 修复 2.2] 异常护栏：分析器宁少报不可抛，避免 AD0001 整轮禁用。
@@ -351,8 +348,13 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [P1-3] 获取本编译单元中所有标注 [HttpJsonSerializable] 的类型（按 Compilation 缓存）。
+    /// 缓存本编译单元内标注 HttpJsonSerializable 的类型。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 以 <see cref="Compilation"/> 为弱引用主键，同一编译只扫描一次语法树。
+    /// </para>
+    /// </remarks>
     private static readonly ConditionalWeakTable<Compilation, List<INamedTypeSymbol>> _annotatedTypesCache = new();
 
     private static List<INamedTypeSymbol> GetLocalAnnotatedTypes(Compilation compilation, INamedTypeSymbol attrSymbol)
@@ -383,24 +385,23 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [P2-P1] NET8_0_OR_GREATER 判定的编译级缓存：增量生成场景下同一 <see cref="Compilation"/>
-    /// 会被多条诊断管线重复询问，语法树遍历 + defines 检查按 Compilation 缓存
-    /// （ConditionalWeakTable 弱引用，不延长 Compilation 生命周期；GetValue 并发下工厂体可能
-    /// 重复执行但结果幂等）。
+    /// net8.0+ 判定的编译级缓存。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 弱引用键不延长 <see cref="Compilation"/> 生命周期；并发下工厂体可能重复执行，结果幂等。
+    /// </para>
+    /// </remarks>
     private static readonly ConditionalWeakTable<Compilation, StrongBox<bool>> _net8DefineCache = new();
 
     /// <summary>
-    /// 判定编译单元是否面向 net8.0+（任一语法树携带 NET8_0_OR_GREATER 预处理符号）。
+    /// 判定编译单元是否面向 net8.0+。
     /// </summary>
     /// <remarks>
-    /// [AOT006 误报修复] SDK 多目标编译会按 TFM 拆分为多个 <see cref="Compilation"/>，
-    /// 各自携带对应 TFM 的 defines（netstandard2.0 → NETSTANDARD2_0_OR_GREATER，
-    /// net6.0 → NET6_0_OR_GREATER，均不含 NET8_0_OR_GREATER）。
-    /// 由于脚手架生成的 Context 在 #if NET8_0_OR_GREATER 中（net8.0 以下反射兜底），
-    /// 低版本 TFM 编译里 Context 缺席属预期，AOT006 应整体跳过。
-    /// 无法判定（无语法树 / ParseOptions 缺失，如部分测试构造）时返回 true，保持原行为继续分析。
-    /// 结果按 <see cref="Compilation"/> 缓存（见 <see cref="_net8DefineCache"/>）。
+    /// <para>
+    /// 任一语法树携带 NET8_0_OR_GREATER 预处理符号即为 true。SDK 多目标编译按 TFM 拆分编译，
+    /// 低于 net8.0 时脚手架 Context 缺席属预期，AOT006 须整体跳过；无法判定时返回 true 继续分析。
+    /// </para>
     /// </remarks>
     private static bool HasNet8OrGreaterDefine(Compilation compilation)
         => _net8DefineCache
@@ -433,15 +434,14 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [T7 修复] 轻量探测门控：仅遍历本编译语法树，检查是否声明了 JsonSerializerContext 子类。
-    /// 不触引用程序集，O(语法树) 而非 O(语法树 + 引用程序集)。
+    /// 探测本编译单元是否声明了 JsonSerializerContext 子类。
     /// </summary>
     /// <param name="compilation">编译单元。</param>
     /// <returns>是否存在至少一个本地 Context。</returns>
     /// <remarks>
-    /// [本轮核验修复] 原签名带 <c>out List&lt;INamedTypeSymbol&gt; localContexts</c>，
-    /// 但两个调用点均以 <c>out _</c> 丢弃（探测结果实际经 <see cref="GetLocalContexts"/> 的编译级缓存共享），
-    /// 属 T7 清理的死参数残留；现删除，避免"看似产出、实则丢弃"的误导。
+    /// <para>
+    /// 只遍历本编译语法树，不触引用程序集；结果复用 <see cref="GetLocalContexts"/> 的编译级缓存。
+    /// </para>
     /// </remarks>
     private static bool HasLocalJsonSerializerContext(Compilation compilation)
         => GetLocalContexts(compilation).Count > 0;
@@ -450,11 +450,9 @@ internal static class AotDtoCoverageAnalyzer
     /// 本编译单元 Context 探测结果的编译级缓存。
     /// </summary>
     /// <remarks>
-    /// [T7 修复] 探测（遍历本编译语法树）与覆盖集合计算（本编译 + 全部引用程序集）都会用到
-    /// "本编译声明的 Context 列表"。若各自扫描，本编译语法树会被遍历两次——而 T7 的目标正是
-    /// "复用探测结果，避免二次遍历"。故按 <see cref="Compilation"/> 缓存探测结果：
-    /// AOT004/005（<c>AotDtoCoverageDiagnosticAnalyzer</c>）、AOT006（<c>HttpJsonSerializableCoverageAnalyzer</c>）
-    /// 与覆盖集合计算共享同一份列表。
+    /// <para>
+    /// 以 <see cref="Compilation"/> 为弱引用主键，AOT004/005、AOT006 与覆盖集合计算共享同一份列表。
+    /// </para>
     /// </remarks>
     private static readonly ConditionalWeakTable<Compilation, List<INamedTypeSymbol>> _localContextsCache = new();
 
@@ -501,51 +499,36 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// 收集编译单元引用的所有 JsonSerializerContext 子类上的 [JsonSerializable] 类型（按 <see cref="Compilation"/> 缓存）。
+    /// 收集引用程序集中 JsonSerializerContext 覆盖的类型名键。
     /// </summary>
     /// <param name="compilation">编译单元。</param>
     /// <remarks>
     /// <para>
-    /// 同时支持 IDE（<see cref="CompilationReference"/>）与 CLI（<c>PortableExecutableReference</c>）
-    /// 两种引用形态，并递归命名空间与嵌套类型。
-    /// </para>
-    /// <para>
-    /// [Phase5 修复 3.1] 结果按 <see cref="Compilation"/> 缓存（ConditionalWeakTable）：同一次编译内
-    /// AOT004/005 与 AOT006 两个分析器共享同一份覆盖集合，省掉第二遍全引用程序集扫描。
-    /// 缓存值只读（调用方不得修改返回的集合），故可安全共享。
-    /// </para>
-    /// <para>
-    /// [T7 修复] 本编译单元部分的扫描复用 <see cref="_localContextsCache"/> 的探测结果，
-    /// 不再重复遍历本编译语法树；只有"引用程序集扫描"会在缓存未命中时执行。
-    /// 注意：引用程序集中的 Context 只用于覆盖判定，不作为 AOT004/005 的触发信号
-    /// （触发门控见 <see cref="HasLocalJsonSerializerContext"/>）。
+    /// 结果按 <see cref="Compilation"/> 缓存，AOT004/005 与 AOT006 共享同一份集合，缓存值只读。
+    /// 本编译单元部分复用 <see cref="_localContextsCache"/> 的探测结果；引用程序集中的 Context 只参与覆盖判定，
+    /// 不作为触发信号（门控见 <see cref="HasLocalJsonSerializerContext"/>）。
     /// </para>
     /// </remarks>
     private static HashSet<string> CollectCoveredTypes(Compilation compilation)
         => _coveredTypesCache.GetValue(compilation, static c => ComputeCoveredTypes(c));
 
     /// <summary>
-    /// 编译级覆盖集合缓存（聚合结果）：<see cref="Compilation"/> 生命周期结束即自动失效。
-    /// 缓存值只含名字键（见 <see cref="GetCoverageKey"/>），不持有符号，可安全共享。
-    /// </summary>
-    private static readonly ConditionalWeakTable<Compilation, HashSet<string>> _coveredTypesCache = new();
-
-    /// <summary>
-    /// [修复·B-1] 引用程序集级静态缓存：被引用元数据程序集 → 覆盖类型名字键集合。
-    /// 「全引用程序集递归 GlobalNamespace」只在首次见到某程序集内容时执行一次，
-    /// IDE 稳态与多 TFM 编译近零成本。
+    /// 编译级覆盖集合缓存。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>键 = Display + MVID（评审修正）</b>：常驻编译服务（VBCSCompiler / IDE）生命周期内，
-    /// ProjectReference 在 CLI 下解析为 PE 路径引用，兄弟项目重编后同一路径、同一 AssemblyIdentity
-    /// 的 PE 内容可变——仅按 Display 缓存会返回陈旧覆盖集合（AOT004/005/006 误报/漏报）。
-    /// MVID 随内容变化，键含 MVID 后内容变即天然未命中重扫。
+    /// 以 <see cref="Compilation"/> 为弱引用主键，值只含名字键、不持符号，可安全共享。
     /// </para>
+    /// </remarks>
+    private static readonly ConditionalWeakTable<Compilation, HashSet<string>> _coveredTypesCache = new();
+
+    /// <summary>
+    /// 引用程序集级覆盖类型名缓存。
+    /// </summary>
+    /// <remarks>
     /// <para>
-    /// <b>缓存值纪律</b>：只存名字键字符串，不持 <see cref="ISymbol"/>（符号身份不可跨编译比较）；
-    /// <see cref="CompilationReference"/>（IDE 项目引用）不入缓存，回落按编译扫描。
-    /// 内存驻留为已知权衡（条目数 ≈ 引用程序集数 × 历史版本数），本期不做 LRU。
+    /// 键含程序集显示名与 MVID：兄弟项目重编后同名程序集的 PE 内容会变化，仅按显示名缓存会返回陈旧集合。
+    /// 值只存名字键、不持符号；IDE 项目引用不入缓存，回落按编译扫描。
     /// </para>
     /// </remarks>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, HashSet<string>> _assemblyCoveredNames
@@ -725,10 +708,12 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [GEN-20][§8.7] 计算响应 DTO 诊断的定位：返回类型语法节点优先，方法声明为回退。
+    /// 计算响应 DTO 诊断的定位。
     /// </summary>
     /// <remarks>
-    /// 使 AOT004 响应端诊断的 <c>Location.Span</c> 落在返回类型节点上（而非整个方法/接口）。
+    /// <para>
+    /// 返回类型语法节点优先，方法声明与接口声明依次回退，使 AOT004 定位落在返回类型上。
+    /// </para>
     /// </remarks>
     private static Location GetResponseLocation(IMethodSymbol method, Location? interfaceFallbackLocation = null)
     {
@@ -1070,7 +1055,7 @@ internal static class AotDtoCoverageAnalyzer
             | SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
     /// <summary>
-    /// [修复] 覆盖判定的名字键：<b>符号原样</b>显示名（不做 OriginalDefinition 归一——
+    /// [修复] 覆盖判定的名字键：符号原样显示名（不做 OriginalDefinition 归一——
     /// 那会把构造泛型 <c>List&lt;Foo&gt;</c> 与 <c>List&lt;Bar&gt;</c> 坍缩到同一键，
     /// 破坏现行符号比较区分构造泛型实例的语义）。开放泛型归一保留在查询侧
     /// （见 <see cref="IsCovered(INamedTypeSymbol, HashSet{string})"/> 的 unbound 分支）。
@@ -1140,14 +1125,12 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// 解包 Task&lt;T&gt; / ValueTask&lt;T&gt; 的内部类型。
+    /// 解包 Task 或 ValueTask 的内部类型。
     /// </summary>
     /// <remarks>
-    /// 注意：BCL 中泛型参数名为 <c>TResult</c>，因此 <c>ToDisplayString()</c> 是
-    /// <c>System.Threading.Tasks.Task&lt;TResult&gt;</c>。早期实现按 <c>Task&lt;T&gt;</c> 做字符串比较，
-    /// 永远不匹配 → 响应 DTO 的 AOT004 检查实际从未生效（已修复为按命名空间 + 名称 + 元数判定）。
-    /// [T1 修复] 返回类型从 INamedTypeSymbol? 放宽为 ITypeSymbol?，
-    /// 使 Task&lt;UserDto[]&gt; 中的数组类型能原样上抛，由调用方统一处理。
+    /// <para>
+    /// 按命名空间、名称与元数判定，不依赖泛型参数名；非泛型任务类型返回 null。
+    /// </para>
     /// </remarks>
     private static ITypeSymbol? ExtractTaskInnerType(INamedTypeSymbol returnType)
     {
@@ -1166,19 +1149,12 @@ internal static class AotDtoCoverageAnalyzer
     }
 
     /// <summary>
-    /// [P0-2] 获取类型通过 <c>[JsonDerivedType]</c> 声明的派生类型中未被 Context 覆盖的类型。
-    /// 返回空集合即表示"该类型的多态覆盖完整"（含"未声明 <c>[JsonDerivedType]</c>"这一情形）。
+    /// 列出未被 Context 覆盖的 JsonDerivedType 派生类型。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>只读类型自身</b>的 <c>[JsonDerivedType]</c>，<b>不</b>向上遍历基类链：
-    /// 基类上的声明描述的是"基类的多态派生集合"（可能含兄弟类型），当响应类型本身就是某个派生类型时，
-    /// 兄弟类型未覆盖并不会导致该响应失败，沿基类链收集会把无关的兄弟类型算作缺失（误报）；
-    /// 而在 <c>AotStrictMode</c> 下 AOT004 会升级为 Error，误报即等于阻断构建。
-    /// </para>
-    /// <para>
-    /// 同理，未声明 <c>[JsonDerivedType]</c> 的非 sealed 类不参与 STJ 多态读写
-    /// （按声明类型静态序列化，不会抛 <c>NotSupportedException</c>），返回空集合即不报诊断。
+    /// 只读类型自身的声明，不向上遍历基类链：兄弟类型未覆盖不构成该响应的序列化风险，
+    /// 而 AotStrictMode 下 AOT004 为 Error，误报会阻断构建。返回空集合表示多态覆盖完整。
     /// </para>
     /// </remarks>
     private static List<INamedTypeSymbol> GetUncoveredDerivedTypes(INamedTypeSymbol type, HashSet<string> coveredTypes)

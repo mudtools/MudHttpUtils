@@ -14,25 +14,11 @@ using Microsoft.Extensions.Options;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 多应用管理接线的启动期校验托管服务。
+/// 校验多应用管理接线的启动托管服务。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 背景：此前 <see cref="MudHttpAppManagementOptions"/> 被挂到 <c>ValidateOnStart()</c> 上，
-/// 但其校验器只做 appKey 格式校验，三个属性
-/// （<see cref="MudHttpAppManagementOptions.RequireAppContextHolder"/> /
-/// <see cref="MudHttpAppManagementOptions.RequireAppManager"/> /
-/// <see cref="MudHttpAppManagementOptions.RegisteredAppKeys"/>）除格式校验外<b>完全没有被消费</b> ——
-/// 对外制造了"已做启动期自检"的假象。
-/// </para>
-/// <para>
-/// 本服务在宿主启动时真正消费这三个属性：
-/// <list type="bullet">
-/// <item><description>按 <c>Require*</c> 决定缺失项是 Fail（抛异常阻断启动）还是 Warning（仅记日志）。</description></item>
-/// <item><description><c>RegisteredAppKeys</c> 与已注册的 <see cref="IAppManager{TAppContext}"/> 做闭合校验，
-/// 发现"配置声明了应用但注册表里没有"的静默降级。</description></item>
-/// </list>
-/// </para>
+/// 启动时消费 <see cref="MudHttpAppManagementOptions"/> 的开关：按 Require 项决定缺失接线是抛
+/// <see cref="InvalidOperationException"/> 阻断启动还是仅记警告，并校验声明的应用键均已注册。
 /// </remarks>
 internal sealed class AppManagementStartupValidator : IHostedService
 {
@@ -65,9 +51,7 @@ internal sealed class AppManagementStartupValidator : IHostedService
 
         var appManager = _serviceProvider.GetService<IAppManager<IMudAppContext>>();
 
-        // AM2-06：此前只判 == null，而源生成器会为默认模式无条件 TryAddSingleton 一个
-        // "空的 DefaultAppManager"（HttpInvokeRegistrationGenerator），于是 RequireAppManager=true
-        // 时自检**恒通过**，缺陷延后到首个请求才暴露。现按"未注册 **或** 无任何可用应用"判定。
+        // 判定须覆盖"未注册"与"已注册但无可用应用"（源生成器可能自动注册空的 DefaultAppManager）。
         // 可用性口径由 AppManagerProbe 单点提供（与健康检查同源）。
         if (!AppManagerProbe.HasAnyUsableApp(appManager))
         {
@@ -101,7 +85,7 @@ internal sealed class AppManagementStartupValidator : IHostedService
             }
         }
 
-        // B-1（诊断 A）：ITokenManagerRegistry 后注册被 TryAdd 静默忽略 —— EventId 194 告警（注册期无日志器，延迟至此输出）。
+        // 诊断 A：后注册的 ITokenManagerRegistry 被 TryAdd 忽略 —— EventId 194 告警（注册期无日志器，延迟至此输出）。
         var registrationDiagnostics = _serviceProvider.GetService<TokenManagerRegistrationDiagnostics>();
         if (registrationDiagnostics != null && registrationDiagnostics.RegistryRegistrationSuppressed)
         {
@@ -109,7 +93,7 @@ internal sealed class AppManagementStartupValidator : IHostedService
             MudHttpClientLog.TokenManagerRegistryRegistrationSuppressed(_logger, registeredTypeName);
         }
 
-        // B-1（诊断 B）：同一管理器类型重复注册（描述符叠加）—— EventId 195 告警（每类型一条）。
+        // 诊断 B：同一管理器类型重复注册（描述符叠加）—— EventId 195 告警（每类型一条）。
         if (registrationDiagnostics != null)
         {
             foreach (var managerType in registrationDiagnostics.DuplicatedManagerTypes)
@@ -118,7 +102,7 @@ internal sealed class AppManagementStartupValidator : IHostedService
             }
         }
 
-        // B-1（诊断 C）：TokenManagerKeyRegistry 重复键 —— 默认 Error 抛出，逃生开关降级 Warning。
+        // 诊断 C：TokenManagerKeyRegistry 重复键 —— 默认 Error 抛出，逃生开关降级 Warning。
         if (_serviceProvider.GetService<ITokenManagerRegistry>() is TokenManagerKeyRegistry keyRegistry && keyRegistry.DuplicateKeys.Count > 0)
         {
             var keys = string.Join(", ", keyRegistry.DuplicateKeys.OrderBy(k => k, StringComparer.Ordinal).Select(k => AppKeyValidator.ToSafeText(k)));

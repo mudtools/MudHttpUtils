@@ -8,18 +8,14 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记方法为 HTTP OPTIONS 请求。
+/// 标注方法为 HTTP OPTIONS 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 OPTIONS 请求的 API 方法。OPTIONS 请求通常用于获取目标资源的通信选项或服务器支持的方法。
-/// </para>
+/// OPTIONS 用于获取资源的通信选项或服务器支持的方法。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Options("/api/users")]
 /// Task&lt;string[]&gt; GetAllowedMethodsAsync();
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class OptionsAttribute : HttpMethodAttribute

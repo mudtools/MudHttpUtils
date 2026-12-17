@@ -23,9 +23,8 @@ public sealed class MudHttpAppManagementOptions
     /// 是否要求必须注册 <see cref="IAppAccessAuthorizer"/>。默认 <c>false</c>（仅告警不阻断）。
     /// </summary>
     /// <remarks>
-    /// 已将生成代码 <c>UseApp</c>/<c>BeginScope(appKey)</c> 改为「授权器缺失即抛异常」，
-    /// 因此未注册授权器时按 appKey 切换在运行期必然失败。此处仅决定是否把该缺陷提升为<b>启动期阻断</b>；
-    /// 多租户宿主建议设为 <c>true</c>，把接线缺陷前移到启动阶段。
+    /// 未注册授权器时按 appKey 的切换在运行期必然抛异常，本开关仅决定是否把该缺陷提升为启动期阻断；
+    /// 多租户宿主建议设为 <c>true</c>。
     /// </remarks>
     public bool RequireAppAccessAuthorizer { get; set; }
 
@@ -37,18 +36,11 @@ public sealed class MudHttpAppManagementOptions
     public bool RequireRegisteredAppKeys { get; set; }
 
     /// <summary>
-    /// B-1：是否允许令牌管理器键重复注册（<see cref="TokenManagerKeyRegistry"/> 的逃生开关）。默认 <c>false</c>。
+    /// 是否允许令牌管理器键重复。默认 <c>false</c>。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 默认（<c>false</c>）：<see cref="TokenManagerKeyRegistry"/> 中出现重复键（序数比较）时，
-    /// 启动期校验（<c>AppManagementStartupValidator</c>）按 <b>Error</b> 处理并抛出异常阻断启动 ——
-    /// 重复键会让 <c>Resolve</c> 命中错误的管理器，errcode 令牌自愈静默失效。
-    /// </para>
-    /// <para>
-    /// 逃生开关（<c>true</c>）：降级为 Warning，且<b>后注册的键覆盖</b>先前注册（后键胜）。
-    /// 仅在宿主有意以"后注册覆盖"方式复用键时开启。
-    /// </para>
+    /// <c>false</c> 时重复键（序数比较）在启动期抛异常阻断启动；<c>true</c> 时降级为警告，
+    /// 后注册的键覆盖先前注册。仅在宿主有意复用键时开启。
     /// </remarks>
     public bool AllowDuplicateTokenManagerKeys { get; set; }
 }

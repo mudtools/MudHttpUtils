@@ -11,11 +11,11 @@ namespace Mud.HttpUtils;
 /// 用户令牌管理器接口，提供用户级别的令牌管理功能。
 /// </summary>
 /// <remarks>
-/// <b>推荐 DI 生命周期：Singleton。</b>与 <see cref="ITokenManager"/> 相同，
+/// 推荐 DI 生命周期：Singleton。与 <see cref="ITokenManager"/> 相同，
 /// 用户令牌管理器内部维护按 userId 隔离的令牌缓存和并发锁，应注册为 Singleton。
-/// <para>scopes 语义：有 scopes 重载按 <b>userId × scope 复合键</b>隔离缓存
+/// <para>scopes 语义：有 scopes 重载按 userId × scope 复合键隔离缓存
 /// （先以 ["read:admin"] 获取的令牌不会被 ["read:basic"] 调用复用）；无 scopes 重载作用于
-/// 该用户的<b>默认作用域条目</b>。登出（RemoveTokenAsync / InvalidateUserTokenAsync）清除该用户全部作用域。</para>
+/// 该用户的默认作用域条目。登出（RemoveTokenAsync / InvalidateUserTokenAsync）清除该用户全部作用域。</para>
 /// </remarks>
 public interface IUserTokenManager : ITokenManager
 {

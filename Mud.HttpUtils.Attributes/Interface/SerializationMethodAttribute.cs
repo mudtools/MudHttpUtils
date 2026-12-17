@@ -29,30 +29,18 @@ public enum SerializationMethod
 }
 
 /// <summary>
-/// 标记接口或方法，指定请求体的默认序列化方法。
+/// 标注接口或方法指定请求体序列化方法。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于接口或方法，指定 [Body] 参数的默认序列化方法。
-/// 方法级特性优先于接口级特性。
-/// </para>
+/// 作用于 <see cref="BodyAttribute"/> 参数；方法级标注覆盖接口级，默认为 JSON。
 /// </remarks>
 /// <example>
-/// <code>
 /// [HttpClientApi]
 /// [SerializationMethod(SerializationMethod.Xml)]
 /// public interface IXmlApi
 /// {
-///     [Post("/api/data")]
-///     Task SendDataAsync([Body] DataModel data);
-///     // 使用 XML 序列化请求体
-/// 
-///     [Post("/api/json-data")]
-///     [SerializationMethod(SerializationMethod.Json)]
-///     Task SendJsonDataAsync([Body] DataModel data);
-///     // 方法级覆盖，使用 JSON 序列化
+///     [Post("/api/data")] Task SendAsync([Body] DataModel data);
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class SerializationMethodAttribute : Attribute

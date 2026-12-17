@@ -5,25 +5,20 @@
 // 不得利用本项目从事危害国家安全、扰乱社会秩序、侵犯他人合法权益等法律法规禁止的活动！任何基于本项目开发而产生的一切法律纠纷和责任，我们不承担任何责任！
 // -----------------------------------------------------------------------
 
-// 纯移动拆分（自 TokenRecoveryExecutor.cs 按职责拆出：失效检测）。
+// 失效检测相关成员（自 TokenRecoveryExecutor 按职责拆分）。
 
 namespace Mud.HttpUtils;
 
 public partial class TokenRecoveryExecutor
 {
     /// <summary>
-    /// WX-01（Phase A，errcode 令牌失效恢复）：令牌失效统一判定点，首次响应与重试响应共用。
-    /// 默认语义 = HTTP 401（短路在前，无判定器时非 401 响应零额外工作，与既有行为逐字节等价）；
-    /// 注册 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 后追加
-    /// 「HTTP 200 + 业务错误码」语义：先经 <see cref="ITokenInvalidationDetector.ShouldInspect"/>
-    /// 同步预过滤（在读取响应体之前调用，无关请求零捕获开销），再按需限量捕获响应体并交判定器判定。
-    /// 判定器链路中除取消外的任何异常一律降级为「未失效」（记 Warning）——检测故障不得放大为调用失败。
+    /// 判定响应是否为令牌失效，首次响应与重试响应共用。
     /// </summary>
     /// <remarks>
-    /// B5（多产品线）：判定源由「单槽属性」扩展为「单槽 ∪ <see cref="TokenRecoveryOptions.AdditionalTokenInvalidationDetectors"/>」
-    /// 的并集。求值顺序固定为「单槽优先，再按集合 Add 顺序」，任一命中即短路返回；
-    /// 响应体捕获仅在首个 <c>ShouldInspect</c> 为 true 的判定器处发生一次（不重复读流）。
-    /// 两类来源皆空时与旧实现逐字节等价（仅认 401）。
+    /// 默认语义为 HTTP 401（短路在前，非 401 时在无判定器情况下零额外工作）。
+    /// 注册 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 后追加「HTTP 200 + 业务错误码」语义：
+    /// 先经 <see cref="ITokenInvalidationDetector.ShouldInspect"/> 预过滤，再按需限量捕获响应体交判定器。
+    /// 判定器链中除取消外的异常降级为「未失效」并记 Warning，检测故障不放大为调用失败。
     /// </remarks>
     private async ValueTask<bool> IsTokenInvalidAsync(
     HttpResponseMessage response,
@@ -67,9 +62,8 @@ public partial class TokenRecoveryExecutor
             }
             catch (Exception ex)
             {
-                // 逐判定器故障隔离：单个判定器异常降级为「本次未失效」，继续后续判定器。
-                // 与库内组合器（CompositeTokenInvalidationDetector）的异常契约一致 ——
-                // 阻断「一个坏判定器使整条判定链静默失效」（多产品线共用追加集时的关键不变量）。
+                // 逐判定器故障隔离：单个判定器异常降级为「本次未失效」，继续后续判定器，
+                // 避免一个坏判定器使整条判定链静默失效。
                 MudHttpClientLog.TokenInvalidationDetectionFailed(_logger, detector.GetType().Name, ex);
             }
         }
@@ -78,11 +72,10 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// B5：汇总本次判定参与的全部判定器（单槽属性优先 + 追加式集合），保持稳定顺序。
+    /// 汇总本次判定参与的全部判定器（单槽属性优先，再按追加集合顺序）。
     /// </summary>
     /// <remarks>
-    /// 无任何判定器时返回空列表（非 null）—— 使调用点可用 <c>Count == 0</c> 做零开销短路，
-    /// 并保证"两类来源皆空 ⇒ 仅认 401"的回归等价。
+    /// 无任何判定器时返回空列表（非 null），使调用点可用 Count 为 0 做零开销短路。
     /// </remarks>
     private List<ITokenInvalidationDetector> GetEffectiveTokenInvalidationDetectors()
     {

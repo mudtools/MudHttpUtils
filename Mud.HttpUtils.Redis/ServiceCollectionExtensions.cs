@@ -15,28 +15,23 @@ namespace Mud.HttpUtils.Redis;
 /// <see cref="RedisTokenStore"/> 的 DI 注册帮助器。
 /// </summary>
 /// <remarks>
-/// 注册后经 自动桥接（<c>TokenStoreBackedTokenCache&lt;T&gt;</c>）接入令牌管理器管线 ——
-/// 无需手动包装；桥接细则（显式 <c>ITokenCache</c> 覆盖优先等）见 <see cref="ITokenStore"/> 的契约注释。
+/// 注册后由框架自动桥接进令牌管理器管线，无需手动包装；注册为 TryAdd 语义，自行注册的实现优先。
 /// </remarks>
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// 注册 官方分布式令牌存储（Redis），连接复用器由调用方提供（生命周期由宿主管理）。
+    /// 注册 Redis 令牌存储，连接复用器由调用方提供。
     /// </summary>
     /// <param name="services">服务集合。</param>
-    /// <param name="connection">StackExchange.Redis 连接复用器（如 <c>ConnectionMultiplexer.Connect</c> 单例）。</param>
-    /// <param name="configureOptions">配置委托；为 <c>null</c> 时取默认（前缀 <c>mud:httputils</c>、共享命名空间、无兜底 TTL）。</param>
+    /// <param name="connection">Redis 连接复用器（如单例 <c>ConnectionMultiplexer</c>）。</param>
+    /// <param name="configureOptions">配置委托；为 <c>null</c> 时取默认。</param>
     /// <returns>服务集合（可链式）。</returns>
     /// <remarks>
-    /// <b>幂等</b>（<c>TryAdd</c>）：重复调用不会覆盖已注册的 <see cref="ITokenStore"/> /
-    /// <see cref="RedisTokenStoreOptions"/>（与既有"显式注册优先"口径一致）。
-    /// store 由 DI 容器管理（Singleton），桥接器 Dispose 不释放它（ownsInnerStore: false 语义一致）。
+    /// 幂等（TryAdd）：重复调用不覆盖已注册的 <see cref="ITokenStore"/> 与选项；
+    /// store 由容器管理且桥接器不释放它。
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="connection"/> 为 null。</exception>
-    /// <exception cref="InvalidOperationException">
-    /// <see cref="RedisTokenStoreOptions.UseVersionedEnvelope"/> 已开启但未确认读取方升级
-    /// （<b>注册期</b> fail-fast，不等运行期才发现）。
-    /// </exception>
+    /// <exception cref="InvalidOperationException">启用版本化信封但未确认读取方升级。</exception>
     public static IServiceCollection AddMudHttpRedisTokenStore(
         this IServiceCollection services,
         IConnectionMultiplexer connection,
@@ -58,21 +53,17 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 注册 官方分布式令牌存储（Redis），连接按连接字符串创建并托管为单例。
+    /// 注册 Redis 令牌存储，连接按连接字符串创建并托管为单例。
     /// </summary>
     /// <param name="services">服务集合。</param>
-    /// <param name="connectionString">StackExchange.Redis 连接字符串。</param>
+    /// <param name="connectionString">Redis 连接字符串。</param>
     /// <param name="configureOptions">配置委托；为 <c>null</c> 时取默认。</param>
     /// <returns>服务集合（可链式）。</returns>
     /// <remarks>
-    /// 连接复用器以 <c>ConnectionMultiplexer.Connect</c> 创建并注册为单例，
-    /// 宿主<b>无需</b>自行管理连接生命周期；需要精细控制（哨兵/集群/重连策略）时请改用
-    /// <see cref="AddMudHttpRedisTokenStore(IServiceCollection, IConnectionMultiplexer, Action{RedisTokenStoreOptions}?)"/>
-    /// 重载并自备连接。
+    /// 连接复用器由本方法创建并托管，宿主无需管理其生命周期；需要精细控制连接时改用接收连接复用器的重载。
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="connectionString"/> 为 null。</exception>
     /// <exception cref="ArgumentException"><paramref name="connectionString"/> 为空白。</exception>
-    /// <exception cref="InvalidOperationException">开启 v2 写入开关但未确认读取方升级（注册期 fail-fast）。</exception>
     public static IServiceCollection AddMudHttpRedisTokenStore(
         this IServiceCollection services,
         string connectionString,

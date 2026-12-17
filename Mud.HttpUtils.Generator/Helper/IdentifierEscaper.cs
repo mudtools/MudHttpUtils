@@ -12,20 +12,20 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>为什么必需</b>：消费方可以把接口成员 / 参数 / 属性名写成 <c>@class</c> / <c>@event</c> /
+/// 为什么必需：消费方可以把接口成员 / 参数 / 属性名写成 <c>@class</c> / <c>@event</c> /
 /// <c>@int</c>（XML 载荷与事件域里 <c>event</c>、<c>class</c>、<c>default</c>、<c>string</c>
-/// 都是常见报文字段名），而 <see cref="ISymbol.Name"/> <b>不含</b> <c>@</c>（取到的是
+/// 都是常见报文字段名），而 <see cref="ISymbol.Name"/> 不含 <c>@</c>（取到的是
 /// <c>"event"</c>）⇒ 直接拼接会产出 <c>public Task&lt;string&gt; class(…)</c>，
-/// 让<b>生成文件</b>报一堆语法错误（实测 CS1001 / CS0825 / CS1519 / CS0102 等）。
+/// 让生成文件报一堆语法错误（实测 CS1001 / CS0825 / CS1519 / CS0102 等）。
 /// </para>
 /// <para>
-/// <b>使用纪律</b>：凡 <c>ISymbol.Name</c>（方法名 / 参数名 / 属性名 / 局部名拼接）进入生成代码的
-/// <b>声明位与引用位必须成对转义</b>——漏一类即 CS0103（引用位）或 CS1001（声明位）。
+/// 使用纪律：凡 <c>ISymbol.Name</c>（方法名 / 参数名 / 属性名 / 局部名拼接）进入生成代码的
+/// 声明位与引用位必须成对转义——漏一类即 CS0103（引用位）或 CS1001（声明位）。
 /// HttpInvoke 命名空间禁止直连 <see cref="SyntaxFacts.GetKeywordKind"/>（必须经本类），
 /// 由 <c>GeneratorSourceContractTests</c> 守护。
 /// </para>
 /// <para>
-/// <b>上下文关键字不转义</b>：<c>GetKeywordKind</c> 仅对保留字返回非 None；<c>var</c> /
+/// 上下文关键字不转义：<c>GetKeywordKind</c> 仅对保留字返回非 None；<c>var</c> /
 /// <c>async</c> 等上下文关键字本就可作标识符，无需 <c>@</c>。
 /// </para>
 /// </remarks>

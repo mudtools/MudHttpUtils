@@ -13,7 +13,7 @@ namespace Mud.HttpUtils.HttpInvoke.Context;
 /// 基类（<c>InheritedFrom</c> 指向的生成器产出抽象类）的运行模式。
 /// </summary>
 /// <remarks>
-/// 仅用于 <c>base(...)</c> 位置实参分派。<b>不是</b>新的可写状态 ——
+/// 仅用于 <c>base(...)</c> 位置实参分派。不是新的可写状态 ——
 /// 由 <see cref="GenerationConfiguration.BaseRuntimeMode"/> 从三个既有 <c>BaseHas*</c> 旗标唯一推导。
 /// </remarks>
 internal enum BaseRuntimeMode
@@ -123,13 +123,14 @@ internal class GenerationConfiguration
     public bool BaseHasAppAuthorizer { get; set; }
 
     /// <summary>
-    /// [G7-01] 基类是否为默认（AppContext）模式：既未设 <c>HttpClient</c> 亦未设 <c>TokenManage</c>。
-    /// 为 true 时基类构造函数持有可选参数 <c>IAppManager&lt;IMudAppContext&gt;? appManager</c>
-    /// （映射为基类 <c>_appManager</c> 字段），派生类必须在 <c>base(...)</c> 中透传 <c>appManager: appManager</c>，
-    /// 否则 DI 注入的 appManager 被丢弃，基类 <c>_appManager</c> 恒为 null，
-    /// UseApp/BeginScope(appKey) 抛「当前模式不支持」（多应用不可用，P0）。
-    /// 与 <c>BaseHasAppAuthorizer</c>（非 HttpClient 即 true）不同，本旗标仅默认模式为 true。
+    /// 基类是否为默认模式（未设 HttpClient 与 TokenManage）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 为 true 时基类构造函数接受 appManager，派生类必须在 base 调用中透传，否则注入的实例被丢弃，
+    /// 应用切换入口在运行期不可用。仅默认模式为 true，与 <see cref="BaseHasAppAuthorizer"/> 口径不同。
+    /// </para>
+    /// </remarks>
     public bool BaseHasAppManager { get; set; }
 
     /// <summary>
@@ -138,24 +139,12 @@ internal class GenerationConfiguration
     public string? InheritedFromInterfaceName { get; set; }
 
     /// <summary>
-    /// 基类的运行模式（供 <c>base(...)</c> 位置实参分派，G8-04）。
+    /// 基类的运行模式，供 base 位置实参分派。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 由三个 <c>BaseHas*</c> 旗标<b>唯一推导</b>（<c>HttpClient</c> 模式 ⇔ 基类设了 HttpClient ⇔
-    /// <see cref="BaseHasAppAuthorizer"/> 为 false；<c>TokenManager</c> 模式 ⇔ <see cref="BaseHasTokenManager"/>；
-    /// 其余为 <c>Default</c> ⇔ <see cref="BaseHasAppManager"/>）：
-    /// 任何一方发生变化，本属性随之变化，**不存在第二事实源**，也不可能与旗标不一致。
-    /// </para>
-    /// <para>
-    /// <b>职责边界（勿混淆）</b>：本属性<b>仅</b>用于 <c>base(...)</c> 实参分派；
-    /// <c>appManager: appManager</c> 的透传条件必须继续使用 <see cref="BaseHasAppManager"/>（07:192 结论），
-    /// 字段归属判定继续使用 <see cref="BaseHasAppAuthorizer"/>。
-    /// </para>
-    /// <para>
-    /// <b>前提</b>：仅当 <see cref="InheritedFromInterfaceName"/> 非空（基类确为生成的抽象类）时才有意义；
-    /// <c>InheritedFrom</c> 指向宿主自维护基类时三者皆 false，本属性会推导为 <c>Default</c>，
-    /// 此时 <c>ConstructorGenerator</c> 会退回「按派生侧模式」的既有启发式（见该处注释）。
+    /// 由三个 BaseHas 旗标唯一推导，不存在第二事实源。仅用于 base 实参分派：appManager 透传判定用
+    /// <see cref="BaseHasAppManager"/>，字段归属判定用 <see cref="BaseHasAppAuthorizer"/>。
     /// </para>
     /// </remarks>
     public BaseRuntimeMode BaseRuntimeMode

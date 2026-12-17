@@ -10,27 +10,18 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// per-app 惰性上下文工厂的<b>组合辅助</b> —— 「per-app DI scope + 命名 HttpClient」
-/// 在 <c>RegisterLazy(appKey, sp =&gt; ...)</c> 工厂内的标准取用方式。
+/// 提供 per-app 上下文工厂的取用辅助。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 典型用法（工厂在<b>首次命中</b>时才执行，服务提供者由库在实例化时传入）：
-/// <code>
-/// appManager.RegisterLazy("app-a", sp =&gt;
-/// {
-/// var scope = sp.CreateAppScope(); // per-app DI scope（生命周期随上下文）
-/// var client = sp.GetRequiredNamedClient("userApi"); // 命名 HttpClient（IHttpClientResolver）
-/// return new MyAppContext(scope, client);
-/// });
-/// </code>
-/// </para>
-/// <para>
-/// <b>生命周期责任</b>：本辅助只负责"创建/解析"，<b>不</b>负责释放 —— per-app scope 的
-/// <see cref="IServiceScope.Dispose"/> 应由上下文（实现 <see cref="IDisposable"/> 时）在其生命周期结束时执行；
-/// <c>DefaultAppManager.RemoveApp</c> <b>不</b>即时释放上下文（NEW-MA-01，在途请求保护），与该责任划分一致。
-/// </para>
+/// 供 per-app 惰性工厂内解析 DI scope 与命名 HttpClient；只负责创建与解析，不负责释放 ——
+/// <see cref="IServiceScope"/> 由上下文自身在其生命周期结束时释放。无状态且线程安全。
 /// </remarks>
+/// <example>
+/// <code>
+/// appManager.RegisterLazy("app-a", sp =>
+/// new MyAppContext(sp.CreateAppScope(), sp.GetRequiredNamedClient("userApi")));
+/// </code>
+/// </example>
 public static class AppContextFactoryExtensions
 {
     /// <summary>
@@ -48,7 +39,7 @@ public static class AppContextFactoryExtensions
     }
 
     /// <summary>
-    /// 解析<b>命名 HttpClient</b>（经 <see cref="IHttpClientResolver"/>），未注册命名客户端时抛出（fail-closed）。
+    /// 解析命名 HttpClient（经 <see cref="IHttpClientResolver"/>），未注册命名客户端时抛出（fail-closed）。
     /// </summary>
     /// <param name="services">服务提供者。</param>
     /// <param name="clientName">命名客户端名称（与 <c>AddMudHttpClient</c> / 生成器注册的名称一致）。</param>

@@ -12,9 +12,11 @@ using Polly.Timeout;
 namespace Mud.HttpUtils.Resilience;
 
 /// <summary>
-/// M2-#12：重试幂等性判定。供全局路径（<see cref="ResilientHttpClient"/>）与
-/// 方法级弹性路径（<see cref="ResiliencePolicyResolver"/>）共用，确保两条路径的重试防护语义一致。
+/// 判定请求是否允许重试。
 /// </summary>
+/// <remarks>
+/// 全局路径与方法级弹性路径共用本判定，确保两条路径的重试防护语义一致。
+/// </remarks>
 internal static class RetryGuard
 {
     /// <summary>
@@ -28,7 +30,7 @@ internal static class RetryGuard
 
     /// <summary>
     /// 判断请求（按其 HTTP 方法）是否允许重试。
-    /// 判定顺序：全局开关 → 请求属性标记（<c>[Retry(AllowNonIdempotent)]</c> 生成代码写入）→ 可重试方法集合。
+    /// 判定顺序：全局开关 → 请求属性标记（方法级特性写入）→ 可重试方法集合。
     /// </summary>
     public static bool IsRetryAllowedForMethod(
         HttpRequestMessage request,
@@ -62,13 +64,11 @@ internal static class RetryGuard
 }
 
 /// <summary>
-/// M2-#10：Polly 第三方异常归一化。把 <see cref="TimeoutRejectedException"/> / <see cref="BrokenCircuitException"/>
-/// 包装为框架自身的 <see cref="ApiRequestException"/>，避免 Polly 类型泄漏到公共 API 面。
+/// 将 Polly 异常归一化为框架异常。
 /// </summary>
 /// <remarks>
-/// 包装点必须在 Polly 策略边界<b>之外</b>（<c>policy.ExecuteAsync</c> 返回之后）——
-/// 若在策略内部包装，异常会被重试判定（<c>Or&lt;TimeoutRejectedException&gt;()</c>）吞掉，破坏重试语义。
-/// 两条路径（ResilientHttpClient 出口与 ResiliencePolicyResolver 出口）共用本归一化。
+/// 包装点须在策略边界之外：若在策略内部包装，异常会被重试判定吞掉，破坏重试语义。
+/// 两条执行路径共用本归一化。
 /// </remarks>
 internal static class PollyExceptionNormalizer
 {

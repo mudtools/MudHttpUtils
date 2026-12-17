@@ -8,30 +8,22 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// Mud HttpClient 应用程序配置选项
+/// 配置命名 HttpClient 的全局选项。
 /// </summary>
 /// <remarks>
-/// <para>用于配置多个命名 HttpClient 实例的全局选项。</para>
-/// <para>配置示例：</para>
+/// 从配置节 MudHttpClients 绑定；<see cref="Clients"/> 的键须与注册时的客户端名称完全一致。
+/// </remarks>
+/// <example>
 /// <code>
 /// {
 /// "MudHttpClients": {
 /// "DefaultClientName": "Default",
-/// "AllowedDomains": [ "api.example.com", "cdn.example.com" ],
-/// "Clients": {
-/// "Default": {
-/// "BaseAddress": "https://api.example.com",
-/// "TimeoutSeconds": 30
-/// },
-/// "ExternalApi": {
-/// "BaseAddress": "https://external.api.com",
-/// "TimeoutSeconds": 60
-/// }
-/// }
+/// "AllowedDomains": [ "api.example.com" ],
+/// "Clients": { "Default": { "BaseAddress": "https://api.example.com", "TimeoutSeconds": 30 } }
 /// }
 /// }
 /// </code>
-/// </remarks>
+/// </example>
 public class MudHttpClientApplicationOptions
 {
     /// <summary>
@@ -43,15 +35,8 @@ public class MudHttpClientApplicationOptions
     /// 命名的 HttpClient 配置集合
     /// </summary>
     /// <remarks>
-    /// <para>键为客户端名称，值为该客户端的配置选项。</para>
-    /// <para>
-    /// <b>MT-13（BC-25）</b>：客户端名称<b>区分大小写</b>（<see cref="StringComparer.Ordinal"/>）。
-    /// 此前本字典使用 <c>OrdinalIgnoreCase</c>，而命名 HttpClient（<c>AddHttpClient</c>）、
-    /// keyed DI 注册、<see cref="IEnhancedHttpClientFactory"/> 缓存与
-    /// <see cref="DefaultAppManager{TAppContext}"/> 均使用 <c>Ordinal</c> ——
-    /// 于是「配置写 <c>Default</c>、代码传 <c>default</c>」会出现
-    /// <b>配置覆盖生效但客户端解析失败</b>的分裂行为。现统一为 <c>Ordinal</c>，语义唯一。
-    /// </para>
+    /// 键为客户端名称，值为该客户端的配置选项；名称按 <see cref="StringComparer.Ordinal"/> 区分大小写，
+    /// 须与注册名完全一致。
     /// </remarks>
     public Dictionary<string, MudHttpClientOptions> Clients { get; set; } = new(StringComparer.Ordinal);
 
@@ -75,38 +60,29 @@ public class MudHttpClientApplicationOptions
     public List<string> AllowedDomains { get; set; } = [];
 
     /// <summary>
-    /// 是否允许白名单域名使用非 HTTPS 协议访问。默认 <c>false</c>。
+    /// 是否允许白名单域名使用非 HTTPS 协议。默认 <c>false</c>。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 修复前：白名单命中即整体跳过后续校验（含 scheme 检查），因此 <c>AllowedDomains</c> 中的域名
-    /// 即使以 <c>http://</c> 访问也会被放行 —— 令牌（Header / Query / Cookie 任一注入模式）将<b>明文上网</b>。
-    /// </para>
-    /// <para>
-    /// 现在白名单域名仍强制 HTTPS（回环地址豁免，保留本地开发）。
-    /// 确需在完全受信内网使用 HTTP 时，可显式开启本开关。
-    /// </para>
+    /// 默认白名单域名仍强制 HTTPS（回环地址豁免，保留本地开发）；确需在完全受信内网使用 HTTP 时
+    /// 显式开启本开关。
     /// </remarks>
     public bool AllowInsecureWhitelistedDomains { get; set; }
 
     /// <summary>
-    /// HTTP 响应缓存配置
+    /// HTTP 响应缓存配置。
     /// </summary>
     /// <remarks>
-    /// <para>将原硬编码的 <see cref="MemoryHttpResponseCache"/> 容量(1000)与清理间隔(60秒)抽为可配置项。</para>
-    /// <para>仅在未手动注册 <see cref="IHttpResponseCache"/> 实现时生效（TryAddSingleton 语义）。</para>
-    /// <para>配置示例：</para>
+    /// 仅在未手动注册 <see cref="IHttpResponseCache"/> 实现时生效（先注册者胜）。
+    /// </remarks>
+    /// <example>
     /// <code>
     /// {
     /// "MudHttpClients": {
-    /// "ResponseCache": {
-    /// "MaxCacheSize": 5000,
-    /// "CleanupIntervalSeconds": 30
-    /// }
+    /// "ResponseCache": { "MaxCacheSize": 5000, "CleanupIntervalSeconds": 30 }
     /// }
     /// }
     /// </code>
-    /// </remarks>
+    /// </example>
     public ResponseCacheOptions ResponseCache { get; set; } = new();
 }
 

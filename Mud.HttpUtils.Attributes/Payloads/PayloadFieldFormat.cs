@@ -11,7 +11,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 载荷字段的形态（决定生成器选取哪一个转换器方法）。
 /// </summary>
 /// <remarks>
-/// 取值为<b>契约的一部分</b>：生成器按成员名解析，故不得重命名既有成员。
+/// 取值为契约的一部分：生成器按成员名解析，故不得重命名既有成员。
 /// </remarks>
 public enum PayloadFieldFormat
 {
@@ -21,32 +21,28 @@ public enum PayloadFieldFormat
     /// <summary>标量文本（<c>string?</c> / 可空数值 / <c>bool?</c>）。</summary>
     Text = 1,
 
-    /// <summary>分隔符串 → 列表（<c>"1,2,3"</c> → <c>List&lt;long&gt;</c>）。</summary>
+    /// <summary>分隔符串转为列表，分隔符由 <see cref="PayloadFieldAttribute.Separator"/> 指定。</summary>
     Delimited = 2,
 
-    /// <summary>同构嵌套项 → 列表（<c>&lt;GroupIds&gt;&lt;GroupId&gt;5&lt;/GroupId&gt;&lt;/GroupIds&gt;</c>）。</summary>
+    /// <summary>同构子元素集合转为列表，子元素名由 <see cref="PayloadFieldAttribute.ItemName"/> 指定。</summary>
     Items = 3,
 
-    /// <summary>带属性的嵌套项 → 列表（<c>&lt;ExtAttr&gt;&lt;Item Name="…"&gt;&lt;Text/&gt;&lt;/Item&gt;&lt;/ExtAttr&gt;</c>）。</summary>
+    /// <summary>带名称属性的子元素集合转为列表。</summary>
     ItemsWithAttributes = 4,
 
     /// <summary>
-    /// 单对象嵌套 → 内层契约递归 Bind（<c>TSingle?</c>，<c>TSingle</c> 标注 <c>[PayloadContract]</c>）。
+    /// 单个嵌套对象，按内层契约递归绑定；元素缺失时得到 null。
     /// </summary>
     /// <remarks>
-    /// 元素缺失 ⇒ <c>null</c>；否则由生成器引用 <c>TSingle.PayloadFieldMap</c> 的非泛型桥
-    /// （<c>CreateInstance</c> + <c>Bind</c>）构造内层实例。属性形态要求：引用类型且可空标注
-    /// 非「非可空」（与 <c>Text</c> 的 <c>string?</c> 同口径，oblivious 接受），违反报 <c>PAYLOAD007</c>。
+    /// 内层类型须标注 <see cref="PayloadContractAttribute"/>；属性须为引用类型，否则报告诊断。
     /// </remarks>
     Object = 5,
 
     /// <summary>
-    /// 契约化对象项 → 列表（<c>List&lt;TNested&gt;</c> + <c>ItemName</c>，<c>TNested</c> 标注 <c>[PayloadContract]</c>）。
+    /// 嵌套对象集合，逐项按内层契约绑定；元素缺失时得到空集合。
     /// </summary>
     /// <remarks>
-    /// 逐项由内层 <c>TNested.PayloadFieldMap</c> 的非泛型桥新建并绑定；元素缺失 ⇒ 空列表。
-    /// 内层类型的 <c>PayloadFieldMap</c> 成员由其自身的 <c>[PayloadContract]</c> 生成链负责，
-    /// 本生成器不验证该成员存在（缺失由消费方编译期 <c>CS0117</c> 暴露）。
+    /// 内层类型须标注 <see cref="PayloadContractAttribute"/>，其映射成员缺失时由编译期错误暴露。
     /// </remarks>
     ItemsObject = 6,
 }

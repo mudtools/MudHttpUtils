@@ -14,7 +14,7 @@ namespace Mud.HttpUtils.Redis;
 /// </summary>
 public sealed class RedisRefreshLeaseOptions
 {
-    /// <summary>租约键命名空间前缀（默认 <c>mud:httputils:lease</c>；实际键 = <c>{KeyPrefix}:{leaseKey}</c>，可 SCAN）。</summary>
+    /// <summary>租约键命名空间前缀，默认 <c>mud:httputils:lease</c>。</summary>
     public string KeyPrefix { get; set; } = "mud:httputils:lease";
 
     /// <summary>Redis 数据库编号；<c>-1</c>（默认）= 连接默认库。</summary>
@@ -22,24 +22,11 @@ public sealed class RedisRefreshLeaseOptions
 }
 
 /// <summary>
-/// 跨进程<b>令牌刷新去重租约</b>的 Redis 实现 —— <c>SET NX PX</c> 原子获取 + Lua compare-and-del
-/// 所有权校验释放（3.0.8 登记的「跨进程刷新去重（SET NX PX 租约）」增强项）。
+/// 基于 Redis 的跨进程刷新去重租约。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>键布局</b>：<c>{KeyPrefix}:{leaseKey}</c>（默认 <c>mud:httputils:lease:{管理器键}:{scopeKey}</c>，
-/// 与 <see cref="RedisTokenStore"/> 的 <c>{prefix}:{tokenType}:{appKey}:access|refresh</c> 命名空间并列、可 SCAN）。
-/// </para>
-/// <para>
-/// <b>所有权语义</b>：获取成功时生成随机租约值（GUID）写入；释放经 Lua 脚本
-/// 「值相等才删除」—— 租约 TTL 过期后被其他实例重新获取时，前一持有方的迟到释放为 no-op，
-/// <b>不误删新持有方的租约</b>。
-/// </para>
-/// <para>
-/// <b>fail-open 契约</b>：Redis 不可用（连接/超时异常）时获取返回 <c>null</c>、释放吞异常 ——
-/// 遵循 <see cref="ITokenRefreshLease"/> 契约「不得抛出异常阻断令牌获取主路径」；
-/// fail-open 后果仅是「重复刷新一次」，与未启用租约时等价。
-/// </para>
+/// 以 SET NX PX 原子获取租约，释放走 Lua compare-and-del，不会误删他人租约。
+/// Redis 不可用时 fail-open：获取返回 <c>null</c>、释放吞异常，后果仅为重复刷新一次。
 /// </remarks>
 public sealed class RedisRefreshLease : ITokenRefreshLease
 {

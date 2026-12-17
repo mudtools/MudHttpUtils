@@ -29,27 +29,19 @@ public enum HeaderMergeMode
 }
 
 /// <summary>
-/// 标记接口或方法，指定 HTTP 头部的合并规则。
+/// 标注接口或方法指定同名请求头的合并规则。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 当接口级和方法级同时定义了同名 HTTP 头部时，使用此特性控制合并行为。
-/// 默认为追加模式（两个头部都会被添加）。
-/// </para>
+/// 接口级与方法级定义同名请求头时按本规则处理，默认追加（两者都发送）。
+/// 方法级标注覆盖接口级。
 /// </remarks>
 /// <example>
-/// <code>
-/// [HttpClientApi]
 /// [Header("Accept", "application/json")]
 /// [HeaderMerge(HeaderMergeMode.Replace)]
 /// public interface IUserApi
 /// {
-///     [Get("/api/users")]
-///     [Header("Accept", "text/plain")]
-///     Task&lt;string&gt; GetUsersAsTextAsync();
-///     // 方法级 Accept: text/plain 替换接口级 Accept: application/json
+///     [Get("/api/users")] [Header("Accept", "text/plain")] Task&lt;string&gt; GetAsync();
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class HeaderMergeAttribute : Attribute

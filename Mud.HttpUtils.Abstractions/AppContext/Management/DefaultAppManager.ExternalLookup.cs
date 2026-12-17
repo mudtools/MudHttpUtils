@@ -18,10 +18,7 @@ public partial class DefaultAppManager<TAppContext>
     private readonly IAppLookupProvider? _externalLookupProvider;
 
     /// <inheritdoc />
-    /// <remarks>
-    /// 反查顺序为「内置索引 → 外部提供者」；未命中 / 输入非法 / 映射歧义一律 fail-closed
-    /// （返回 <c>false</c>，不猜测）。<b>不做</b>授权判定，不做上下文物化副作用。
-    /// </remarks>
+    /// <remarks>先查内置索引，未完整命中再委托外部提供者；未命中、输入非法或映射歧义一律返回 <c>false</c>，不做授权判定与上下文物化。</remarks>
     public virtual bool TryResolveAppKey(IReadOnlyDictionary<string, string> externalIds, out string? appKey)
     {
         appKey = null;
@@ -93,27 +90,15 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// 以一组外部标识反查<b>全部</b>匹配的应用标识（多命中枚举 + 歧义上抛，纯反查不物化）。
+    /// 以一组外部标识反查全部匹配的应用标识。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>解析顺序（与 <see cref="TryResolveAppKey"/> 同构）</b>：
-    /// <list type="bullet">
-    /// <item><description>外部提供者实现 <see cref="IMultiAppLookupProvider"/> 时：委托其多命中枚举，
-    /// 结果经 <see cref="HasApp"/> 过滤（懒加载<b>未实例化</b>条目按「已声明即存在」口径保留，不触发实例化）
-    /// 并去重；<b>不</b>叠加内置索引（内置索引为单结果 fail-closed 形态——同一标识多应用注册时即歧义集，
-    /// 单结果语义无法表达，多命中统一由多命中提供者承接）。</description></item>
-    /// <item><description>仅实现 <see cref="IAppLookupProvider"/> 时：经静态回退辅助退化为单结果
-    /// （保持 行为：命中返回单元素，未命中/歧义返回空集）。</description></item>
-    /// </list>
-    /// </para>
-    /// <para>
-    /// 纯反查边界与 逐字继承：不做上下文物化副作用、不做授权判定；
-    /// 输入非法 / 零命中返回空集（不返回 null）。
-    /// </para>
+    /// 提供者实现 <see cref="IMultiAppLookupProvider"/> 时委托其多命中枚举，结果经已注册应用过滤并去重，不叠加内置索引。
+    /// 仅实现 <see cref="IAppLookupProvider"/> 时退化为单结果：命中返回单元素，未命中或歧义返回空集。
+    /// 纯反查，不做上下文物化与授权判定；输入非法或零命中返回空集，不为 <c>null</c>。
     /// </remarks>
-    /// <param name="externalIds">外部标识集合（如 <c>{"SuiteId": "ww123..."}</c>）。</param>
-    /// <returns>全部匹配的 appKey（去重、序数）；零命中或输入非法返回空集。</returns>
+    /// <param name="externalIds">外部标识集合。</param>
+    /// <returns>去重后的全部匹配 appKey；零命中或输入非法返回空集。</returns>
     public virtual IEnumerable<string> TryResolveAllAppKeys(IReadOnlyDictionary<string, string> externalIds)
     {
         if (externalIds is null || externalIds.Count == 0)
@@ -129,7 +114,7 @@ public partial class DefaultAppManager<TAppContext>
                 if (string.IsNullOrWhiteSpace(appKey))
                     continue;
 
-                // 与 同口径：解析结果须落在已注册应用上（懒加载「已声明即存在」，不物化）。
+                // 解析结果须落在已注册应用上（懒加载「已声明即存在」，不物化）。
                 if (!seen.Add(appKey) || !HasApp(appKey))
                     continue;
 
@@ -139,24 +124,18 @@ public partial class DefaultAppManager<TAppContext>
             return results;
         }
 
-        // 回退：提供者仅实现单结果面 → 退化为单结果（保持 行为）。
+        // 提供者仅实现单结果面时退化为单结果。
         return TryResolveAppKey(externalIds, out var resolved) && !string.IsNullOrEmpty(resolved)
             ? new[] { resolved }
             : (IEnumerable<string>)Array.Empty<string>();
     }
 
     /// <summary>
-    /// F-4：从已实例化应用（注册表）整体重建外部标识反查索引。
+    /// 从已实例化应用整体重建外部标识反查索引。
     /// </summary>
     /// <remarks>
-    /// <list type="bullet">
-    /// <item>只扫描<b>已实例化</b>的上下文（懒加载未实例化项不参与，避免实例化副作用）；
-    /// 懒加载项在 <see cref="TryMaterializeLazy"/> 实例化后自动纳入。</item>
-    /// <item>歧义规则：同一「键 + 值」被两个不同 appKey 声明 → 该<b>键</b>进入歧义集合，
-    /// 其所有反查一律 fail-closed（含此前单独可查的其它值），并经
-    /// <see cref="AppManagerDiagnostics.ExternalIdConflict"/> 报告。</item>
-    /// <item>整体重建保证"冲突方移除/更新后歧义自动消除"（无需增量维护的状态机）。</item>
-    /// </list>
+    /// 只扫描已实例化的上下文，懒加载项在实例化后纳入；同一键值对由两个不同 appKey 声明时该键进入歧义集合，其全部反查失败并经 <see cref="AppManagerDiagnostics.ExternalIdConflict"/> 报告。
+    /// 整体重建使冲突方移除或更新后歧义自动消除。
     /// </remarks>
     private void RebuildExternalIndex()
     {

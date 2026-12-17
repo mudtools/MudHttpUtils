@@ -30,12 +30,12 @@ internal static class OAuth2EndpointValidator
     internal static bool IsSecure(string? endpoint) => IsSecure(endpoint, restrictToPublicEndpoints: false);
 
     /// <summary>
-    /// 判断端点是否视为"安全"，可选把端点收紧为<b>公网地址</b>。
+    /// 判断端点是否视为"安全"，可选把端点收紧为公网地址。
     /// </summary>
     /// <param name="endpoint">端点 URL 字符串。</param>
     /// <param name="restrictToPublicEndpoints">
-    /// <c>true</c> 时额外拒绝私网 / 回环 / 链路本地 / 云元数据 / CGNAT 的<b>字面量 IP</b> 主机。
-    /// <b>默认 <c>false</c></b>与 2.0.x 逐字节等价，内部 IdP 不受影响。
+    /// <c>true</c> 时额外拒绝私网 / 回环 / 链路本地 / 云元数据 / CGNAT 的字面量 IP 主机。
+    /// 默认 <c>false</c>与 2.0.x 逐字节等价，内部 IdP 不受影响。
     /// </param>
     /// <returns>安全返回 true；非安全、格式非法或解析失败返回 false。</returns>
     /// <remarks>
@@ -66,7 +66,7 @@ internal static class OAuth2EndpointValidator
     }
 
     /// <summary>
-    /// 判断主机是否为私网 / 链路本地 / 云元数据 / CGNAT 的<b>字面量 IP</b>。
+    /// 判断主机是否为私网 / 链路本地 / 云元数据 / CGNAT 的字面量 IP。
     /// </summary>
     /// <remarks>
     /// 复用 2.0.9 SSRF 修复的两条经验：**IPv4 映射型 IPv6 必须还原后再判定**、

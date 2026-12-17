@@ -838,12 +838,11 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 为「直接接受 <see cref="IMudAppContext"/> 实例」的实例入口追加<b>信任边界</b> <c>&lt;remarks&gt;</c>。
+    /// 为「直接接受 <c>IMudAppContext</c> 实例」的入口在生成物中追加信任边界说明。
     /// </summary>
     /// <remarks>
-    /// 07 + 已定论：这些入口<b>不做</b>授权校验（调用方已持有上下文实例时上游即已越权，
-    /// 校验无法证明实例归属），只需明确信任边界。本方法把该结论落到<b>生成物 XML 注释</b> ——
-    /// 07 的落点覆盖了 README 与 <c>UseApp</c>/<c>UseAppScope</c>，但这三处实例入口没有。
+    /// 这类入口不做授权校验：调用方已持有上下文实例，上游即已越权，校验也无法证明实例归属。
+    /// 生成物需显式声明该信任边界，避免消费方误以为已获授权。
     /// </remarks>
     private static void AppendContextTrustBoundaryRemarks(StringBuilder codeBuilder)
     {
@@ -1036,26 +1035,14 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// AM2-01：发射默认应用解析辅助方法（<b>仅默认模式</b> ── 只有该模式同时持有
-    /// <c>_appManager</c> 与 <c>_defaultAppContext</c> 两个来源）。
+    /// 发射默认应用解析辅助方法（仅默认模式）。
     /// </summary>
     /// <param name="codeBuilder">代码构建器。</param>
     /// <param name="isDefaultMode">是否为默认模式（无 TokenManager）。</param>
     /// <remarks>
     /// <para>
-    /// <b>修复的缺陷</b>：原产物为 <c>_appManager?.GetDefaultApp() ?? _defaultAppContext</c>。
-    /// <c>GetDefaultApp()</c> 在"管理器非空但没有默认应用"时<b>抛异常</b>而不是返回 <c>null</c>，
-    /// 异常直接穿出 ⇒ <c>??</c> 右侧是<b>死代码</b>，构造期绑定的默认上下文永远用不上；
-    /// 同时"注册表默认键"在构造之后的运行期切换也完全不生效（两个真相源）。
-    /// </para>
-    /// <para>
-    /// <b>为什么用 <c>TryGetApp</c> 而不是 <c>GetApp</c></b>：<c>TryGetApp</c> 未命中时返回 <c>false</c>
-    /// 且对非法 key 同样 fail-closed，可以安全地作为"回退链"的一环；<c>GetApp</c> 会抛，无法参与回退。
-    /// 也不改成再调一次 <c>GetDefaultApp()</c> —— 那在空管理器下仍会抛，等于没修。
-    /// </para>
-    /// <para>
-    /// <b>产物必须兼容 netstandard2.0 消费方</b>：只使用 C# 7.3 语法与 <c>global::</c> 限定名，
-    /// 不使用 <c>is not null</c> 等 C# 9 特性。
+    /// 解析链由 TryGetApp 与构造期默认上下文组成：GetDefaultApp 在管理器非空但无默认应用时抛异常，
+    /// 无法参与回退。产物须兼容 netstandard2.0 消费方，只使用 C# 7.3 语法与 global 限定名。
     /// </para>
     /// </remarks>
     private static void GenerateDefaultAppResolver(StringBuilder codeBuilder, bool isDefaultMode)
@@ -1090,7 +1077,7 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// A4：继承模式下按"基类是否已有同签名成员"选择 override / new，避免 CS0108 与调用路径分叉。
+    /// 继承模式下按"基类是否已有同签名成员"选择 override / new，避免 CS0108 与调用路径分叉。
     /// </summary>
     /// <returns>方法修饰符字符串（含尾随空格）。</returns>
     private string ResolveAppMemberModifier()
@@ -1105,21 +1092,13 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// [SW-09] 成员以 <c>public new</c> 隐藏基类同名成员时，返回追加到 XML 文档注释的「调用路径分叉」提示行（含缩进）；否则返回 <c>null</c>。
+    /// 生成隐藏基类成员时的调用路径提示行。
     /// </summary>
+    /// <returns>含缩进的 remarks 行；非 new 隐藏场景返回 null。</returns>
     /// <remarks>
     /// <para>
-    /// 触发条件与 <see cref="ResolveAppMemberModifier"/> 的 <c>new</c> 分支<b>严格一致</b>
-    /// （已继承基类 且 基类非 TokenManager 模式 ⇒ 派生侧与基类的切换来源不同）。
-    /// </para>
-    /// <para>
-    /// <b>为什么需要</b>：<see cref="ResolveAppMemberModifier"/> 的注释声称"配合 XML 警告宿主不要通过基类引用调用切换方法"，
-    /// 但生成产物中**从未发射**该警告（只有"乱序释放"提示）—— 本次补齐。这是<b>静默行为分叉</b>：
-    /// 经基类引用调用会走到基类实现，宿主难以察觉。<c>HTTPCLIENT028</c>（Warning）仍是权威诊断，本注释让 IDE 悬停即见。
-    /// </para>
-    /// <para>
-    /// 备注：插入为<b>独立的 <c>&lt;remarks&gt;</c> 元素</b>（若该成员已有 <c>&lt;remarks&gt;</c>，两者会并存并由文档工具合并）——
-    /// 避免为插入一行而重构既有注释块。
+    /// 触发条件与 <see cref="ResolveAppMemberModifier"/> 的 new 分支一致。权威诊断是 HTTPCLIENT028，
+    /// 本提示让 IDE 悬停即可见调用路径分叉风险。
     /// </para>
     /// </remarks>
     private string? HiddenAppMemberCallPathNotice()
@@ -1132,12 +1111,13 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// FIX-02: 解析 Current 属性的访问器形态（init/set），与接口声明保持一致。
-    /// 接口显式声明 Current { get; set; } 时，实现必须用 set 而非 init（CS8854）。
-    /// 接口显式声明 Current { get; init; } 时，实现必须用 init。
-    /// 接口未声明 Current 时，维持 init 语义（由基础设施提供，允许对象初始化期赋值）。
-    /// 判定口径与 InterfaceContractCompletionGenerator.cs:166-170 保持一致（单一事实源）。
+    /// 解析 Current 属性的访问器形态。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 与接口声明保持一致：显式声明 set 或 init 时照搬，接口未声明时使用 init。
+    /// </para>
+    /// </remarks>
     private static string ResolveCurrentAccessor(GeneratorContext context)
     {
         var declared = context.InterfaceSymbol.GetMembers("Current")

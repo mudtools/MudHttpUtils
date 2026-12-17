@@ -9,25 +9,18 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 在接口级别添加固定的路径参数。
+/// 标注接口补充固定的路径参数。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于接口，为该接口的所有方法自动替换 URL 模板中的路径占位符。
-/// 这对于需要统一传递租户 ID、组织 ID 等固定路径参数的场景非常有用。
-/// </para>
+/// 标注后该接口所有方法的 URL 模板中同名占位符都替换为给定值，可重复标注。
 /// </remarks>
 /// <example>
-/// <code>
 /// [HttpClientApi]
 /// [InterfacePath("tenantId", "default-tenant")]
 /// public interface IUserApi
 /// {
-///     [Get("/api/tenants/{tenantId}/users/{userId}")]
-///     Task&lt;User&gt; GetUserAsync(int userId);
-///     // 实际请求: /api/tenants/default-tenant/users/123
+///     [Get("/api/tenants/{tenantId}/users")] Task&lt;User[]&gt; GetUsersAsync();
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = true)]
 public sealed class InterfacePathAttribute : Attribute

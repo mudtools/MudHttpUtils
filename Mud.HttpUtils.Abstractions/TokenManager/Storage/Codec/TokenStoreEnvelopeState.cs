@@ -8,20 +8,10 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// U-2：存储值信封（v2 形态）的<b>三种语义态</b> —— 把默认形态中被合并的「无 TTL 信息」与「已过期」分离。
+/// 描述 v2 存储信封的三种语义态。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 默认形态 <c>{expiresInSeconds}|{token}</c> 的「相对秒 ≤ 0」（由
-/// <see cref="ITokenStoreCodec.Encode"/> 契约钉死为「无 TTL 信息」，<c>SetRefreshTokenAsync</c> 依赖该语义）
-/// 同一个取值同时承担了「无 TTL 信息」与「已过期」两种含义，导致：
-/// ① 过期态<b>写不出来</b>（只能靠旧格式字面量模拟，新格式永远无法构造过期样本）；
-/// ② 已过期值落到存储侧获得兜底 TTL（如 Redis 的 30 天僵尸 TTL），只能靠读路径判空兜底。
-/// </para>
-/// <para>
-/// v2 信封把三态显式分离：有效（相对秒 &gt; 0）/ 无 TTL 信息（相对秒 ≤ 0）/ 显式已过期（<c>v2:expired|</c>）。
-/// 0 值语义<b>不动</b>（仍为「无 TTL 信息」），第三态由独立标记承担。
-/// </para>
+/// 将「无 TTL 信息」与「显式已过期」区分开；0 值仍表示无 TTL 信息，过期态由独立标记承担。
 /// </remarks>
 public enum TokenStoreEnvelopeState
 {
@@ -32,8 +22,8 @@ public enum TokenStoreEnvelopeState
     NoTtlInformation = 1,
 
     /// <summary>
-    /// 显式「已过期」：读侧按<b>无令牌</b>（miss / 等价于删键）处置。
-    /// 该态不携带可消费令牌 —— 语义就是「此处有个值，但它已经过期」，与「此处没有值」在<b>下游可区分</b>。
+    /// 显式「已过期」：读侧按无令牌（miss / 等价于删键）处置。
+    /// 该态不携带可消费令牌 —— 语义就是「此处有个值，但它已经过期」，与「此处没有值」在下游可区分。
     /// </summary>
     Expired = 2,
 }

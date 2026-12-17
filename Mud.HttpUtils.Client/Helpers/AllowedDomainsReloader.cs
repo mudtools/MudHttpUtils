@@ -11,22 +11,10 @@ using Microsoft.Extensions.Options;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 订阅 <see cref="MudHttpClientApplicationOptions"/> 变更并将 <see cref="MudHttpClientApplicationOptions.AllowedDomains"/>
-/// 重放到 <see cref="UrlValidator"/> 静态白名单（，幂等）。
-/// </summary>
+/// <summary>把配置中的白名单重放到校验器。</summary>
 /// <remarks>
-/// <para>
-/// 注册期一次性应用无法响应 <c>appsettings.json</c> 变更（<c>section.Bind</c> 得到的是局部快照）；
-/// 本组件在构造时立即应用一次（幂等），随后订阅 <see cref="IOptionsMonitor{TOptions}.OnChange"/> 重放。
-/// </para>
-/// <para>
-/// 生命周期：单例，随容器释放取消订阅。
-/// </para>
-/// <para>
-/// 上位方案：<c>03-P2</c> Roadmap 引入 <c>IUrlValidator</c> 实例 + DI 注入，去除静态可变状态）落地后，
-/// 删除本组件。
-/// </para>
+/// 构造时应用一次当前配置，随后订阅 <see cref="IOptionsMonitor{TOptions}.OnChange"/> 重放变更。
+/// 单例注册，随容器释放取消订阅。
 /// </remarks>
 internal sealed class AllowedDomainsReloader : IDisposable
 {
@@ -49,8 +37,7 @@ internal sealed class AllowedDomainsReloader : IDisposable
     {
         var domains = options?.AllowedDomains ?? new List<string>();
 
-        // 只替换「配置来源」桶，保留运行期经 UrlValidator.AddAllowedDomain 新增的域名；
-        // 若改用 ConfigureAllowedDomains（整体替换两桶），运行期增量会在每次 Reload 后消失（不变量 I-13）。
+        // 只替换配置来源桶：运行期新增的域名不参与重放，避免热更新后丢失。
         UrlValidator.SetConfigurationDomains(domains);
 
         // 同步「白名单是否允许非 HTTPS」逃生门（首次应用 + 热更新重放均生效）。

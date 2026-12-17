@@ -8,35 +8,18 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数作为 HTTP 请求体（Body）内容。
+/// 标注参数作为 HTTP 请求体。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，指示该参数应作为 HTTP 请求体发送。支持 JSON 序列化、加密、原始字符串等多种模式。
-/// </para>
-/// <para>
-/// 默认情况下，参数会被 JSON 序列化后发送。可以通过设置 <see cref="ContentType"/> 自定义内容类型，
-/// 或设置 <see cref="RawString"/> 为 true 直接发送字符串而不进行序列化。
-/// </para>
+/// 默认按 JSON 序列化；可用 <see cref="ContentType"/> 指定内容类型，或用 <see cref="RawString"/> 直接发送字符串。
+/// 加密相关属性需配合加密提供程序使用。
 /// </remarks>
 /// <example>
-/// <code>
-/// // JSON 序列化（默认）
 /// [Post("/api/users")]
 /// Task&lt;User&gt; CreateUserAsync([Body] User user);
-/// 
-/// // 自定义内容类型
-/// [Post("/api/data")]
-/// Task SendDataAsync([Body("application/xml")] string xmlData);
-/// 
-/// // 原始字符串（不序列化）
+///
 /// [Post("/api/text")]
-/// Task SendTextAsync([Body(RawString = true)] string plainText);
-/// 
-/// // 加密请求体
-/// [Post("/api/secure")]
-/// Task SendSecureDataAsync([Body(EnableEncrypt = true)] SecureData data);
-/// </code>
+/// Task SendAsync([Body(RawString = true)] string plainText);
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class BodyAttribute : Attribute

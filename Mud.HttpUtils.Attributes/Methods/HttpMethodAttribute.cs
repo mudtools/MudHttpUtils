@@ -36,8 +36,7 @@ public class HttpMethodAttribute : Attribute
     /// <param name="httpMethod">HTTP 请求方法字符串（如 "GET"、"POST"、"PURGE" 等）。</param>
     /// <param name="requestUri">请求 URI，可以为相对路径或绝对路径。</param>
     /// <remarks>
-    /// 此重载为便捷构造函数，避免调用方写 <c>new HttpMethod("PURGE")</c> 样板代码。
-    /// 内部通过 <c>new HttpMethod(httpMethod)</c> 创建实例。
+    /// 接受任意 HTTP 方法名，用于框架未预定义的方法。
     /// </remarks>
     public HttpMethodAttribute(string httpMethod, string? requestUri = null)
     {

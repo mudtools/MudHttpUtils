@@ -12,43 +12,21 @@ using Microsoft.Extensions.Options;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// F2 + G4：令牌恢复的 <b>DI 接入</b>与 <b>带恢复能力的客户端创建入口</b>。
-/// </summary>
+/// <summary>提供令牌恢复的 DI 注册入口。</summary>
 /// <remarks>
-/// <para>
-/// <b>为什么必须有这两个形态（架构约束，勿合并）</b>：<see cref="TokenRecoveryEnhancedClient"/> 的类注释明确 ——
-/// <b>多应用场景下 <c>ITokenManager</c> 与 HttpClient 存在循环依赖，无法在 Handler 管道构建阶段解析 TokenManager</b>。
-/// 因此：
-/// <list type="bullet">
-/// <item><b>Handler 形态</b>（<c>AddTokenRecoveryHandler</c>）：适用<b>单应用 / 无循环依赖</b>；把恢复挂进命名 HttpClient 的 Handler 管道。</item>
-/// <item><b>EnhancedClient 形态</b>（<c>AddTokenRecoveryClient</c> / <c>CreateTokenRecoveryClient</c>）：适用<b>多应用</b>（主推）；
-/// 恢复逻辑提升到 <see cref="IEnhancedHttpClient"/> 层，避开 Handler 管道的循环依赖。</item>
-/// </list>
-/// 在多应用场景强行使用 Handler 形态会撞循环依赖 —— 这是本库同时保留两条路径的原因，不是冗余。
-/// </para>
-/// <para>
-/// <b>注册一律以 <c>TryAdd</c> 为前缀语义</b>：下游可能自行 <c>services.AddSingleton&lt;TokenRecoveryExecutor&gt;()</c>
-/// （见 <c>DiAmbiguityGuardTests</c>），框架侧注册必须可与其共存，否则产生双实例。
-/// </para>
-/// <para>
-/// <b>构造一律使用工厂委托</b>：<see cref="TokenRecoveryExecutor"/> 与
-/// <see cref="TokenRecoveryDelegatingHandler"/> 都有<b>多个 public 构造</b>，容器默认构造选择会抛
-/// "The following constructors are ambiguous"。
-/// </para>
+/// 提供 Handler 形态与 EnhancedClient 形态两种接入：单应用可用 Handler 管道，多应用必须用 EnhancedClient 形态，
+/// 否则会撞上 <see cref="ITokenManager"/> 与 HttpClient 的循环依赖。
+/// 注册均以 TryAdd 语义进行，可与下游手工注册共存；实例经工厂委托构造，避免构造函数二义性。
 /// </remarks>
 public static class TokenRecoveryRegistrationExtensions
 {
-    /// <summary>
-    /// F2：把 <see cref="TokenRecoveryExecutor"/> 注册到 DI（<b>TryAdd</b>，与下游手工注册共存）。
-    /// </summary>
+    /// <summary>注册 <see cref="TokenRecoveryExecutor"/>。</summary>
     /// <param name="services">服务集合。</param>
     /// <param name="disableUserTokenInference">
-    /// 置 <c>true</c> 时<b>禁用用户级令牌推断</b>（不注入 <see cref="IUserTokenManager"/> /
-    /// <see cref="ICurrentUserContext"/>，等价于下游"手工 new 并传 null"的 <c>TMA-02</c> 语义）：
-    /// 恢复链路只按租户级令牌工作，不会因当前用户上下文推断出用户级刷新。
+    /// 置 <c>true</c> 时不注入 <see cref="IUserTokenManager"/> 与
+    /// <see cref="ICurrentUserContext"/>：恢复链路只按租户级令牌工作，不推断用户级刷新。
     /// </param>
-    /// <returns>服务集合（链式调用）。</returns>
+    /// <returns>服务集合，用于链式调用。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 为 null。</exception>
     public static IServiceCollection AddTokenRecoveryExecutor(
     this IServiceCollection services,
@@ -64,13 +42,12 @@ public static class TokenRecoveryRegistrationExtensions
         return services;
     }
 
-    /// <summary>
-    /// F2：<b>Handler 形态</b>——把令牌恢复挂进命名 HttpClient 的 Handler 管道（单应用 / 无循环依赖场景）。
-    /// </summary>
+    /// <summary>把令牌恢复挂入命名客户端的 Handler 管道。</summary>
     /// <param name="builder">命名客户端构建器。</param>
-    /// <param name="disableUserTokenInference">禁用用户级令牌推断（见 <see cref="AddTokenRecoveryExecutor"/>）。</param>
-    /// <returns>客户端构建器（链式调用）。</returns>
+    /// <param name="disableUserTokenInference">禁用用户级令牌推断，见 <see cref="AddTokenRecoveryExecutor"/>。</param>
+    /// <returns>客户端构建器，用于链式调用。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> 为 null。</exception>
+    /// <remarks>仅适用于单应用或无循环依赖场景；多应用请用 EnhancedClient 形态。</remarks>
     public static IHttpClientBuilder AddTokenRecoveryHandler(
     this IHttpClientBuilder builder,
     bool disableUserTokenInference = false)
@@ -100,7 +77,7 @@ public static class TokenRecoveryRegistrationExtensions
     }
 
     /// <summary>
-    /// G4：<b>EnhancedClient 形态</b>——为指定命名客户端登记"带令牌恢复"的创建委托
+    /// G4：EnhancedClient 形态——为指定命名客户端登记"带令牌恢复"的创建委托
     /// （写入既有 <see cref="EnhancedHttpClientFactoryOptions.ClientFactories"/> 委托表，
     /// 之后 <see cref="IEnhancedHttpClientFactory.CreateClient"/> 返回的即带恢复能力的客户端）。
     /// </summary>
@@ -110,7 +87,7 @@ public static class TokenRecoveryRegistrationExtensions
     /// <param name="options">该客户端的可选配置（为 null 时使用默认 <see cref="EnhancedHttpClientOptions"/>）。</param>
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="clientName"/> 为 null/空白。</exception>
-    /// <remarks>多应用场景<b>请优先使用本方法</b>（Handler 形态会撞循环依赖）。执行器以 <c>TryAdd</c> 注册，与下游手工注册共存。</remarks>
+    /// <remarks>多应用场景请优先使用本方法（Handler 形态会撞循环依赖）。执行器以 <c>TryAdd</c> 注册，与下游手工注册共存。</remarks>
     public static IServiceCollection AddTokenRecoveryClient(
     this IServiceCollection services,
     string clientName,
@@ -133,7 +110,7 @@ public static class TokenRecoveryRegistrationExtensions
     }
 
     /// <summary>
-    /// G4：<b>EnhancedClient 形态</b>——使用下游<b>自行构造</b>的 <see cref="TokenRecoveryExecutor"/>
+    /// G4：EnhancedClient 形态——使用下游自行构造的 <see cref="TokenRecoveryExecutor"/>
     /// （对齐"下游手工 new + 传 null"的既有接入方式，但不再需要手工拼装客户端）。
     /// </summary>
     /// <param name="services">服务集合。</param>
@@ -167,20 +144,17 @@ public static class TokenRecoveryRegistrationExtensions
         return services;
     }
 
-    /// <summary>
-    /// G4：直接创建带令牌恢复的增强客户端（不经工厂缓存，调用方自持实例）。
-    /// </summary>
-    /// <param name="factory">客户端工厂（用于校验与未来扩展；本实现不改动工厂缓存）。</param>
-    /// <param name="serviceProvider">服务提供程序（解析 <see cref="IHttpClientFactory"/> 与可选加密提供程序）。</param>
+    /// <summary>直接创建带令牌恢复能力的客户端。</summary>
+    /// <param name="factory">客户端工厂，本方法不改动其缓存。</param>
+    /// <param name="serviceProvider">服务提供程序，用于解析 <see cref="IHttpClientFactory"/> 与可选加密提供器。</param>
     /// <param name="clientName">命名客户端名称。</param>
     /// <param name="executor">令牌恢复执行器。</param>
     /// <param name="options">该客户端的可选配置。</param>
-    /// <returns>带 401/业务错误码自动恢复能力的 <see cref="IEnhancedHttpClient"/> 实例。</returns>
+    /// <returns>带 401 与业务错误码恢复能力的 <see cref="IEnhancedHttpClient"/> 实例，由调用方持有。</returns>
     /// <exception cref="ArgumentNullException">任一必填参数为 null。</exception>
     /// <remarks>
-    /// 本方法是 Client 侧<b>扩展方法</b>而非 <see cref="IEnhancedHttpClientFactory"/> 的接口成员：
-    /// 该接口位于 Abstractions，而 <see cref="TokenRecoveryExecutor"/> 位于 Client ⇒
-    /// 接口<b>不可能</b>声明该形参；且向既有 public 接口加成员对实现方是二进制破坏性变更。
+    /// 以扩展方法提供而非接口成员：<see cref="TokenRecoveryExecutor"/> 位于本包，接口无法声明该形参，
+    /// 且向既有接口加成员会破坏实现方。
     /// </remarks>
     public static IEnhancedHttpClient CreateTokenRecoveryClient(
     this IEnhancedHttpClientFactory factory,

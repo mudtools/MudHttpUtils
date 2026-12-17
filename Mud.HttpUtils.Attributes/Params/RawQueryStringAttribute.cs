@@ -10,26 +10,16 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数作为原始查询字符串，直接追加到 URL 的查询部分。
+/// 标注参数为原始查询字符串。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，将参数值作为原始查询字符串直接追加到请求 URL 中。
-/// 不会对参数值进行任何编码或格式化处理。
-/// </para>
-/// <para>
-/// <strong>警告</strong>：使用此特性时，需要确保参数值是合法的查询字符串，
-/// 不包含恶意内容。仅在信任参数来源时使用。
-/// </para>
+/// 参数值原样追加到 URL 查询部分，不做编码或格式化；须确保值可信，避免注入。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Get("/api/search")]
 /// Task&lt;SearchResult&gt; SearchAsync([RawQueryString] string queryString);
-/// 
-/// // 调用: api.SearchAsync("keyword=test&amp;page=1");
-/// // 生成: /api/search?keyword=test&amp;page=1
-/// </code>
+///
+/// // 传入 "keyword=test&amp;page=1" 时按下述查询串请求
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false)]
 public sealed class RawQueryStringAttribute : Attribute

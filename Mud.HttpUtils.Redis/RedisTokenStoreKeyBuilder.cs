@@ -8,20 +8,11 @@
 namespace Mud.HttpUtils.Redis;
 
 /// <summary>
-/// Redis 令牌键构建（<b>键布局单一事实来源</b>）。
+/// 定义 Redis 令牌键的构建与解析。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 键形态：<c>{prefix}:{tokenType}:{appKey}:{field}</c>，其中 <c>{field}</c> ∈
-/// <see cref="AccessField"/> / <see cref="RefreshField"/>，基形
-/// <c>{prefix}:{tokenType}:{appKey}</c> 与方案 钉死的
-/// <c>mud:httputils:{tokenType}:{appKey}</c> 一致。
-/// </para>
-/// <para>
-/// <b>解析鲁棒性</b>：<c>tokenType</c> 允许含 <c>':'</c>（不转义）—— 枚举/解析从<b>右侧</b>剥除
-/// 固定的 <c>{appKey}:{field}</c> 段（appKey 与 field 均为实例内固定值），剩余部分整体即 tokenType，
-/// 无需转义、天然单射。appKey 为空时取 <see cref="RedisTokenStoreOptions.SharedAppKeySegment"/>。
-/// </para>
+/// 键为前缀、令牌类型、应用标识与字段段以冒号连接；令牌类型允许含冒号，解析时从右侧剥除固定段。
+/// 纯静态无状态，线程安全。
 /// </remarks>
 public static class RedisTokenStoreKeyBuilder
 {

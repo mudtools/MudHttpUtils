@@ -18,18 +18,15 @@ namespace Mud.HttpUtils;
 // 纯移动拆分（自 EnhancedHttpClient.cs 按职责拆出：发送）。
 public abstract partial class EnhancedHttpClient
 {
-    /// <summary>
-    /// 核心HTTP请求发送方法。子类可重写此方法以添加令牌恢复、请求重试等横切关注点。
-    /// </summary>
+    /// <summary>发送请求的核心入口。</summary>
+    /// <param name="request">HTTP 请求消息。</param>
+    /// <param name="completionOption">响应读取选项。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>HTTP 响应消息。</returns>
     /// <remarks>
-    /// 所有公共 HTTP 方法（<see cref="SendAsync{TResult}"/>、<see cref="SendRawAsync"/>、
-    /// <see cref="DownloadAsync"/>、<see cref="SendStreamAsync"/>、<c>SendAsAsyncEnumerable&lt;TResult&gt;</c> 等）
-    /// 最终都通过此方法发送 HTTP 请求。子类重写后可拦截所有请求路径。
+    /// 所有公开发送、下载与流式方法最终都经本方法发出，并在此完成重定向的逐跳复验。
+    /// 子类可重写以接入令牌恢复、重试等横切逻辑。
     /// </remarks>
-    /// <param name="request">HTTP请求消息</param>
-    /// <param name="completionOption">响应读取选项</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>HTTP响应消息</returns>
     protected virtual async Task<HttpResponseMessage> SendCoreAsync(
     HttpRequestMessage request,
     HttpCompletionOption completionOption,
@@ -182,7 +179,7 @@ public abstract partial class EnhancedHttpClient
     #region IEnhancedHttpClient 接口实现
 
     /// <inheritdoc cref="IBaseHttpClient.SendAsync{TResult}"/>
-    /// <param name="request">HTTP请求消息。</param>
+    /// <param name="request">HTTP 请求消息。</param>
     /// <param name="jsonSerializerOptions">JSON序列化选项,如果为null则使用默认选项。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <typeparam name="TResult">响应结果的类型。</typeparam>
@@ -208,7 +205,7 @@ public abstract partial class EnhancedHttpClient
     }
 
     /// <inheritdoc cref="IBaseHttpClient.SendRawAsync"/>
-    /// <param name="request">HTTP请求消息。</param>
+    /// <param name="request">HTTP 请求消息。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>HTTP响应消息。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> 为 null。</exception>
@@ -234,7 +231,7 @@ public abstract partial class EnhancedHttpClient
     }
 
     /// <inheritdoc cref="IBaseHttpClient.SendStreamAsync"/>
-    /// <param name="request">HTTP请求消息。</param>
+    /// <param name="request">HTTP 请求消息。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>响应内容流。调用者负责释放此流。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> 为 null。</exception>
@@ -282,8 +279,8 @@ public abstract partial class EnhancedHttpClient
     #region XML 序列化支持
 
     /// <inheritdoc cref="IXmlHttpClient.SendXmlAsync{TResult}"/>
-    /// <param name="request">HTTP请求消息。</param>
-    /// <param name="encoding">XML编码方式,默认为UTF-8。</param>
+    /// <param name="request">HTTP 请求消息。</param>
+    /// <param name="encoding">XML 编码方式，默认为 UTF-8 编码。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <typeparam name="TResult">响应结果的类型。</typeparam>
     /// <returns>XML反序列化后的响应结果。</returns>
@@ -307,7 +304,7 @@ public abstract partial class EnhancedHttpClient
     /// <inheritdoc cref="IXmlHttpClient.PostAsXmlAsync{TRequest,TResult}"/>
     /// <param name="requestUri">请求URI。</param>
     /// <param name="requestData">请求数据对象。</param>
-    /// <param name="encoding">XML编码方式,默认为UTF-8。</param>
+    /// <param name="encoding">XML 编码方式，默认为 UTF-8 编码。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <typeparam name="TRequest">请求数据的类型。</typeparam>
     /// <typeparam name="TResult">响应结果的类型。</typeparam>
@@ -332,7 +329,7 @@ public abstract partial class EnhancedHttpClient
     /// <inheritdoc cref="IXmlHttpClient.PutAsXmlAsync{TRequest,TResult}"/>
     /// <param name="requestUri">请求URI。</param>
     /// <param name="requestData">请求数据对象。</param>
-    /// <param name="encoding">XML编码方式,默认为UTF-8。</param>
+    /// <param name="encoding">XML 编码方式，默认为 UTF-8 编码。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <typeparam name="TRequest">请求数据的类型。</typeparam>
     /// <typeparam name="TResult">响应结果的类型。</typeparam>
@@ -356,7 +353,7 @@ public abstract partial class EnhancedHttpClient
 
     /// <inheritdoc cref="IXmlHttpClient.GetXmlAsync{TResult}"/>
     /// <param name="requestUri">请求URI。</param>
-    /// <param name="encoding">XML编码方式,默认为UTF-8。</param>
+    /// <param name="encoding">XML 编码方式，默认为 UTF-8 编码。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <typeparam name="TResult">响应结果的类型。</typeparam>
     /// <returns>XML反序列化后的响应结果。</returns>
@@ -622,7 +619,7 @@ public abstract partial class EnhancedHttpClient
     }
 
     /// <summary>
-    /// Phase 1 (T1.2) 的异步变体：序列化器实现 <see cref="IAsyncHttpContentSerializer"/> 时<b>优先</b>走
+    /// Phase 1 (T1.2) 的异步变体：序列化器实现 <see cref="IAsyncHttpContentSerializer"/> 时优先走
     /// 异步内容构造（签名 / 取凭据需在内容就绪前完成的场景，如支付报文签名）；未注册时逐字节回退
     /// 既有同步路径 <see cref="CreateHttpContentWithMode{T}"/>（模式 / fast-path 语义不变）。
     /// </summary>

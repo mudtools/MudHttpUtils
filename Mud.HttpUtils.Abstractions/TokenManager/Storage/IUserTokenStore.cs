@@ -13,13 +13,13 @@ namespace Mud.HttpUtils;
 /// 用户级令牌持久化存储契约，支持按用户标识隔离令牌数据。
 /// </summary>
 /// <remarks>
-/// <b>分层定位</b>：此接口为用户级持久化契约（持久化 SPI，支持按用户隔离），与进程内缓存契约
+/// 分层定位：此接口为用户级持久化契约（持久化 SPI，支持按用户隔离），与进程内缓存契约
 /// <see cref="ITokenCache{T}"/>（管理器直接消费）互补；持久化能力经桥接器
 /// <c>TokenStoreBackedTokenCache&lt;T&gt;</c>（Client 程序集）接入管理器管线。
 /// <para>
-/// <b>调用方规则</b>：判定对象为 <see cref="IUserTokenStore"/> 后，<b>只允许</b>使用带
+/// 调用方规则：判定对象为 <see cref="IUserTokenStore"/> 后，只允许使用带
 /// <c>userId</c> 参数的成员 —— 继承自 <see cref="ITokenStore"/> 的 7 个无 <c>userId</c> 成员
-/// <b>语义未定义</b>（合法实现可抛 <see cref="NotSupportedException"/>，也可委托内层租户存储，
+/// 语义未定义（合法实现可抛 <see cref="NotSupportedException"/>，也可委托内层租户存储，
 /// 两种口径在生态中并存）。通用代码必须先经 <c>is</c> 探测并遵守本规则。
 /// </para>
 /// </remarks>

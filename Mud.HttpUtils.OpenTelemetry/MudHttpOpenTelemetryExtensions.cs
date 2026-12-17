@@ -16,14 +16,8 @@ namespace Mud.HttpUtils.OpenTelemetry;
 /// Mud.HttpUtils OpenTelemetry 适配包的 DI 扩展方法。
 /// </summary>
 /// <remarks>
-/// <para>通过 <see cref="AddMudHttpOpenTelemetry(IServiceCollection, Action{MudHttpOpenTelemetryOptions}?)"/> 一键启用 Mud.HttpUtils 的分布式追踪与指标采集，
-/// 并关联 .NET HttpClient 内置的 <c>System.Net.Http</c> ActivitySource。</para>
-/// <para>默认导出至本地 OTLP gRPC 端点（<c>http://localhost:4317</c>），
-/// 通过 <see cref="MudHttpOpenTelemetryOptions.OtlpEndpoint"/> 自定义。</para>
-/// <para>生产级配置：自动配置 Resource（service.name/version/deployment.environment）、
-/// Sampler（ParentBased + TraceIdRatioBased）、可选 Logs 导出、批量导出、自定义 OTLP Headers。</para>
-/// <para>本类型为薄壳：实际装配逻辑由 <see cref="MudObservabilityBootstrap"/> 内核承担，
-/// 本类型仅负责 <see cref="MudHttpOpenTelemetryOptions"/> → <see cref="MudObservabilityOptions"/> 的逐属性映射。</para>
+/// 一键启用追踪与指标采集，并关联 <c>System.Net.Http</c> 的 ActivitySource；默认导出到本地 OTLP gRPC 端点。
+/// 本类型只做选项映射，实际装配由 <see cref="MudObservabilityBootstrap"/> 承担。
 /// </remarks>
 public static class MudHttpOpenTelemetryExtensions
 {
@@ -49,11 +43,7 @@ public static class MudHttpOpenTelemetryExtensions
     /// 一键开启 Mud.HttpUtils 的 OpenTelemetry 追踪与指标采集，从 <see cref="IConfiguration"/> 绑定选项。
     /// </summary>
     /// <remarks>
-    /// <para><b>注意：此方法在启动时读取配置一次，不支持 IOptionsMonitor 热更新。</b>
-    /// OpenTelemetry SDK 的 TracerProvider/MeterProvider 在构建后不可变，
-    /// 修改 appsettings.json 后需重启应用才能生效。
-    /// 如需运行时可变配置，请使用 <see cref="AddMudHttpOpenTelemetry(IServiceCollection, Action{MudHttpOpenTelemetryOptions}?)"/>
-    /// 重载并在自定义委托中读取动态配置源。</para>
+    /// 启动时读取配置一次：TracerProvider 与 MeterProvider 构建后不可变，改配置需重启应用。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="configuration">配置实例，用于绑定 <see cref="MudHttpOpenTelemetryOptions"/>。</param>
@@ -62,18 +52,6 @@ public static class MudHttpOpenTelemetryExtensions
     /// <returns>返回 <see cref="OpenTelemetryBuilder"/>，便于调用方继续追加配置。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="configuration"/> 为 null。</exception>
     /// <example>
-    /// appsettings.json：
-    /// <code>
-    /// {
-    ///   "MudHttpOpenTelemetry": {
-    ///     "ServiceName": "my-service",
-    ///     "SamplingRatio": 0.1,
-    ///     "OtlpEndpoint": "http://otel-collector:4317",
-    ///     "EnableLogging": true
-    ///   }
-    /// }
-    /// </code>
-    /// 代码：
     /// <code>
     /// builder.Services.AddMudHttpOpenTelemetry(builder.Configuration);
     /// </code>
@@ -114,13 +92,7 @@ public static class MudHttpOpenTelemetryExtensions
     /// builder.Services.AddMudHttpOpenTelemetry(options =>
     /// {
     ///     options.OtlpEndpoint = new Uri("http://otel-collector:4317");
-    ///     options.ServiceName = "my-service";
     ///     options.SamplingRatio = 0.1;
-    ///     options.EnableLogging = true;
-    ///     options.OtlpHeaders = new Dictionary&lt;string, string&gt;
-    ///     {
-    ///         ["Authorization"] = "Bearer my-token"
-    ///     };
     /// });
     /// </code>
     /// </example>

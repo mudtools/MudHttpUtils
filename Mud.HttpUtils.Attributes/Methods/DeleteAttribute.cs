@@ -9,18 +9,14 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记方法为 HTTP DELETE 请求。
+/// 标注方法为 HTTP DELETE 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 DELETE 请求的 API 方法。DELETE 请求通常用于删除资源。
-/// </para>
+/// DELETE 用于删除资源。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Delete("/api/users/{id}")]
 /// Task DeleteUserAsync(int id);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class DeleteAttribute : HttpMethodAttribute

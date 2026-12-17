@@ -12,17 +12,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌存储值的扁平载体：桥接器与具体令牌类型（<see cref="CredentialToken"/> / <see cref="UserTokenInfo"/> 等）解耦的
-/// 字符串三元组，形状与 <see cref="ITokenStore"/> 的读写参数一一对应。
+/// 令牌存储值的扁平载体。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <see cref="ExpiresInSeconds"/> 在<b>写穿</b>方向由值适配器从令牌自身的过期字段推导
-/// （如 <see cref="CredentialToken.Expire"/> / <see cref="UserTokenInfo.AccessTokenExpireTime"/>），
-/// 保证 store TTL 与管线判定口径同源（治理方案不变量 #4 / C1）；<c>&lt;= 0</c> 表示无过期信息。
-/// 在<b>水合</b>方向恒为 0 —— <see cref="ITokenStore"/> 的读契约不回传剩余 TTL，
-/// 水合后条目的有效期语义由调用方的值工厂决定（见 <see cref="TokenStoreBackedTokenCache{T}"/> 的 remarks）。
-/// </para>
+/// 写穿方向由值适配器从令牌自身过期字段推导 <c>ExpiresInSeconds</c>，与管线过期判定同源；
+/// 读方向该值恒为 0，因为 <see cref="ITokenStore"/> 的读契约不回传剩余 TTL，有效期语义由值工厂决定。
 /// </remarks>
 public readonly struct TokenStoreValue
 {
@@ -50,44 +44,12 @@ public readonly struct TokenStoreValue
 }
 
 /// <summary>
-/// 桥接器：以 <see cref="ITokenCache{T}"/> 门面包装 <see cref="ITokenStore"/> / <see cref="IUserTokenStore"/>（持久化 SPI），
-/// 让持久化能力进入令牌管理器管线 —— 消除"宿主在管理器之外自建叠层"的结构性重复（治理方案 §5.3，方案 B）。
+/// 以 <see cref="ITokenCache{T}"/> 门面桥接 <see cref="ITokenStore"/> 或 <see cref="IUserTokenStore"/>。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>工作机制（内存镜像 + 异步写穿 + 显式水合）</b>：
-/// <list type="bullet">
-/// <item>读（<see cref="TryGet"/>）<b>只读内存镜像</b> —— 零 I/O、零阻塞，不破坏 <see cref="ITokenCache{T}"/> 的同步契约（方案 A 的阻塞等待已否决）。</item>
-/// <item>写（<see cref="Set(string,T)"/> / <see cref="Set(string,T,System.TimeSpan?,System.TimeSpan?,System.Action{string}?)"/>）更新镜像并<b>异步写穿</b> store；写穿失败进入补偿队列并可重放（<see cref="RetryFailedWritesAsync"/>），不阻塞、不抛出。</item>
-/// <item>冷启动由宿主显式调用 <see cref="HydrateAsync(System.Func{string,string}?,System.Threading.CancellationToken)"/>（租户）或
-/// <see cref="HydrateUserAsync(string, System.Func{string,string}?, System.Threading.CancellationToken)"/>（用户）装载 —— <see cref="IUserTokenStore"/> 无"枚举所有用户"契约，用户维度只能按 userId 水合。</item>
-/// <item><b>S2 真穿透</b>：本类同时实现 <see cref="IAsyncTokenCache{T}"/> —— 管理器在异步管线路径上经能力探测走
-/// <see cref="GetAsync"/> 读穿透（镜像未命中时直达 store 并回填镜像），消除"冷启动必须先水合"的限制；
-/// 多实例下其他实例写入的数据在本地镜像未命中时即可读到。</item>
-/// </list>
-/// </para>
-/// <para>
-/// <b>契约不变量（与 .docs/token-store-cache-architecture-review.md §5.3 一一对应）</b>：
-/// <list type="number">
-/// <item><see cref="Keys"/> / <see cref="Count"/> 与内存镜像同源且完整 —— 登出/失效经 <see cref="TryRemove"/> / <c>Set(key, null)</c> 会同步写穿删除，防止"登出漏删"（C6）。</item>
-/// <item><see cref="Dispose"/> 默认<b>不释放</b>内层 store（<c>ownsInnerStore: false</c>）—— store（如 Redis 连接）通常由 DI 容器管理，提前释放会破坏共享生命周期（C4）；显式传 true 才代管。</item>
-/// <item>构造期检测加密叠加：内层 store 已实现 <see cref="IEncryptedTokenStore"/> 且启用加密时记录 Warning 并置 <see cref="IsInnerStoreEncrypted"/> —— 同一读写链路只允许一层加密（C5），此时<b>不得</b>再套 <c>EncryptedTokenCache&lt;T&gt;</c>。</item>
-/// <item>过期唯一判定点在管线：写穿的 <c>expiresInSeconds</c> 优先取值适配器从令牌自身过期字段推导的结果（与管线判定同源），Set 的绝对过期参数仅作回退；两者皆缺省时<b>跳过访问令牌写穿</b>（宁缺勿滥，防止 store 以无界 TTL 滞留令牌）（C1）。</item>
-/// <item>写穿失败可观测：<see cref="WriteThroughFailures"/> / <see cref="PendingCompensationCount"/> 计数 + Warning 日志 + <see cref="RetryFailedWritesAsync"/> 重放；读穿透失败同样可观测（<see cref="ReadThroughFailures"/> 计数 + Warning 日志，按「未命中」降级不抛出）。</item>
-/// <item>AOT 安全：值映射走显式委托（<c>valueAdapter</c> / <c>valueFactory</c>），零反射、零序列化（强于 <see cref="EncryptedTokenCache{T}"/> 的 JSON 路径）。</item>
-/// </list>
-/// </para>
-/// <para>
-/// <b>键映射（C2 的桥接落点）</b>：cacheKey（scopeKey / userId[\u001F scopeKey]）与 store 键
-/// （tokenType / userId+tokenType）不可互相推导，须显式注入映射且<b>必须单射</b>（不单射 = 登出覆盖缺口）：
-/// 租户维度 <c>storeKeyMapper</c>（默认恒等）；用户维度 <c>userKeyMapper</c>（必填，
-/// 可用 <see cref="TokenStoreBackedTokenCache{T}.DefaultUserKeyMapper"/> 处理本仓复合键约定）。
-/// </para>
-/// <para>
-/// <b>已知限制（方案 B 固有，2.2 的 <c>IAsyncTokenCache&lt;T&gt;</c> 真穿透根治）</b>：多实例部署时，
-/// 其他实例写入 store 的数据不会自动刷新本进程镜像，需以适度的重新水合 / TTL 兜底；
-/// 镜像 <see cref="Compact"/> / 驱逐仅作用于镜像（store 侧过期由其自身 TTL 负责），不回删 store。
-/// </para>
+/// 读只读内存镜像（零 I/O），写更新镜像并异步写穿持久层：写穿失败不抛异常，进入补偿队列由 <see cref="RetryFailedWritesAsync"/> 重放并计入 <see cref="WriteThroughFailures"/>。
+/// 冷启动须显式水合（<see cref="HydrateAsync"/> / <see cref="HydrateUserAsync"/>），异步管线经 <see cref="GetAsync"/> 读穿透回填镜像；读穿透失败按未命中降级。
+/// 键映射必须单射；内层 store 已加密时不得再叠加 <see cref="EncryptedTokenCache{T}"/>；多实例下其他实例的写入需重新水合或 TTL 兜底。
 /// </remarks>
 /// <typeparam name="T">缓存值类型。</typeparam>
 public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T> where T : class
@@ -141,11 +103,12 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
 
     /// <summary>
     /// 初始化用户维度的桥接器（内层为 <see cref="IUserTokenStore"/>）。
-    /// 本桥接器对用户维度<b>只使用带 userId 的成员</b>，绝不调用继承自 <see cref="ITokenStore"/> 的
-    /// 无 userId 成员（其语义未定义 —— 见 <see cref="IUserTokenStore"/> 契约规则 / C7）。
     /// </summary>
+    /// <remarks>
+    /// 用户维度只使用带 userId 的成员，不调用继承自 <see cref="ITokenStore"/> 的无 userId 成员（其语义未定义）。
+    /// </remarks>
     /// <param name="innerUserStore">内层用户级持久化存储。</param>
-    /// <param name="userKeyMapper">cacheKey → (userId, tokenType) 映射（<b>必填</b>，必须单射）。
+    /// <param name="userKeyMapper">cacheKey → (userId, tokenType) 映射（必填，必须单射）。
     /// 可用 <see cref="TokenStoreBackedTokenCache{T}.DefaultUserKeyMapper(string)"/> 处理本仓复合键约定。</param>
     /// <param name="valueAdapter">写穿方向的值适配：缓存值 → 存储三元组；返回 null 表示删除该键。</param>
     /// <param name="valueFactory">水合方向的值工厂：存储三元组 → 缓存值；返回 null 则该条目不入镜像。</param>
@@ -170,9 +133,11 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// 默认用户键映射：首个 <c>'\u001F'</c> 前缀为 <c>userId</c>（与 <c>UserTokenManagerBase</c> 复合键约定一致），
-    /// 其后整段并入 tokenType（保证 scope 维度不碰撞 —— 单射性要求）；裸 userId 键映射为 <c>(userId, userId)</c>。
+    /// 默认用户键映射：按首个分隔符把复合键拆为 userId 与 tokenType。
     /// </summary>
+    /// <remarks>
+    /// 分隔符之后整段并入 tokenType，保证 scope 维度不碰撞（映射须单射）；裸 userId 键映射为 (userId, userId)。
+    /// </remarks>
     public static (string UserId, string TokenType) DefaultUserKeyMapper(string cacheKey)
     {
         var separatorIndex = cacheKey.IndexOf('\u001F');
@@ -182,19 +147,16 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// G2 便捷工厂：为 <see cref="CredentialToken"/>（租户维度）装配桥接器 ——
-    /// 内部完成 valueAdapter / valueFactory 的样板代码，消费方只需提供存储实现。
+    /// 为 <see cref="CredentialToken"/> 装配租户维度桥接器。
     /// </summary>
     /// <param name="store">租户维度持久化存储。</param>
     /// <param name="storeKeyMapper">cacheKey → store tokenType 映射；null = 恒等映射。</param>
     /// <param name="ownsInnerStore">Dispose 时是否释放内层 store。</param>
     /// <param name="logger">日志（可选）。</param>
-    /// <returns>桥接后的 <see cref="ITokenCache{T}"/>（同时实现 <see cref="IAsyncTokenCache{T}"/>）。</returns>
+    /// <returns>桥接后的缓存（同时实现 <see cref="IAsyncTokenCache{T}"/>）。</returns>
     /// <remarks>
-    /// 与直接调用构造签名等价（零新语义），仅省去"手写值适配/工厂委托"的接线成本。
-    /// 若持久化侧把"过期戳 + 令牌"存为<b>单个字符串</b>，请在自己的 <see cref="ITokenStore"/> 实现内
-    /// 使用 <see cref="ITokenStoreCodec"/>（默认实现 <see cref="DefaultTokenStoreCodec"/>）编解码，
-    /// 避免各下游重复发明私有格式。
+    /// 与直接调用构造签名等价，仅省去手写值适配与值工厂委托的接线成本。
+    /// 持久化侧若把「过期戳 + 令牌」存为单个字符串，请在 <see cref="ITokenStore"/> 实现内使用 <see cref="ITokenStoreCodec"/> 编解码。
     /// </remarks>
     public static TokenStoreBackedTokenCache<CredentialToken> CreateForCredentialToken(
     ITokenStore store,
@@ -219,7 +181,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     logger);
 
     /// <summary>
-    /// G2 便捷工厂：为 <see cref="UserTokenInfo"/>（用户维度）装配桥接器。
+    /// 为 <see cref="UserTokenInfo"/> 装配用户维度桥接器。
     /// </summary>
     /// <param name="userStore">用户维度持久化存储。</param>
     /// <param name="userKeyMapper">cacheKey → (userId, tokenType) 映射；null 时使用
@@ -260,21 +222,20 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// 获取一个值，指示内层 store 是否已启用加密（<see cref="IEncryptedTokenStore.IsEncryptionEnabled"/>）。
-    /// 为 true 时同一读写链路<b>不得</b>再叠加缓存层加密（<c>EncryptedTokenCache&lt;T&gt;</c>）。
+    /// 内层 store 是否已启用加密（<see cref="IEncryptedTokenStore.IsEncryptionEnabled"/>）。
     /// </summary>
+    /// <remarks>为 true 时同一读写链路不得再叠加缓存层加密。</remarks>
     public bool IsInnerStoreEncrypted { get; private set; }
 
-    /// <summary>写穿失败累计次数（不变量 #5）。经 <see cref="RetryFailedWritesAsync"/> 重放成功后不回退（累计口径，对齐 <see cref="MudHttpMeter"/> 的 counter 语义）。</summary>
+    /// <summary>写穿失败累计次数，重放成功后不回退（对齐 counter 语义）。</summary>
     public long WriteThroughFailures => Interlocked.Read(ref _writeThroughFailures);
 
     /// <summary>
-    /// 读穿透失败累计数（写失败计数的读方向对偶，不变量 #5）：store 读故障按「未命中」降级时 +1，
-    /// 供宿主观测持久层抖动面（降级本身不抛异常，计数是唯一可观测信号之一）。
+    /// 读穿透失败累计次数：store 读故障按未命中降级时加一，用于观测持久层抖动。
     /// </summary>
     public long ReadThroughFailures => Interlocked.Read(ref _readThroughFailures);
 
-    /// <summary>当前滞留在补偿队列、待 <see cref="RetryFailedWritesAsync"/> 重放的写穿条目数（不变量 #5）。</summary>
+    /// <summary>当前滞留补偿队列、待 <see cref="RetryFailedWritesAsync"/> 重放的写穿条目数。</summary>
     public int PendingCompensationCount => _compensation.Count;
 
     /// <summary>补偿队列溢出后丢弃的写穿条目累计数（队列有界，防故障 store 撑爆内存）。</summary>
@@ -287,8 +248,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     public int Count => _mirror.Count;
 
     /// <inheritdoc />
-    /// <remarks>与内存镜像同源且完整（不变量 #1）：镜像缺失的键（store 独有、尚未水合）不出现在枚举中，
-    /// 保证前缀扫描（登出 / 会话可见性）不会读到镜像中不存在的条目。</remarks>
+    /// <remarks>与内存镜像同源：store 独有、尚未水合的键不出现在枚举中，前缀扫描不会读到镜像外的条目。</remarks>
     public IEnumerable<string> Keys => _mirror.Keys;
 
     /// <inheritdoc />
@@ -302,7 +262,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
 
         if (_mirror.TryGetValue(key, out var entry))
         {
-            // TMX-15-8 同款 LRU 时间戳降采样：距上次更新 < 1s 跳过 Interlocked.Exchange
+            // LRU 时间戳降采样：距上次更新不足 1 秒则跳过交换，减少热点键写入
             var nowTicks = DateTime.UtcNow.Ticks;
             var last = entry.LastAccessTicks;
             if (nowTicks - last >= TimeSpan.TicksPerSecond)
@@ -321,18 +281,9 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
 
     /// <inheritdoc />
     /// <remarks>
-    /// <para>
-    /// 语义分层：<paramref name="value"/> 为 null 时按<b>失效</b>处理（镜像移除 + 写穿删除 + 触发回调），
-    /// 与 <see cref="TokenManagerBase"/> 的 <c>Set(scopeKey, null)</c> 失效意图对齐。
-    /// </para>
-    /// <para>
-    /// 写穿的 <c>expiresInSeconds</c> 推导顺序：值适配器产出的 <see cref="TokenStoreValue.ExpiresInSeconds"/>
-    /// → <paramref name="absoluteExpirationRelativeToNow"/> → 皆缺省则跳过访问令牌写穿（不变量 #4）。
-    /// </para>
-    /// <para>
-    /// <paramref name="postEvictionCallback"/> 在本桥接器自行移除（<c>Set(key, null)</c>）/ 替换 / 压缩驱逐条目时触发；
-    /// 镜像不随时间自动过期（过期判定归管线），故 <paramref name="slidingExpiration"/> 仅存储、不生效。
-    /// </para>
+    /// 值为 null 时按失效处理：移除镜像、写穿删除并触发回调。
+    /// 写穿的过期时长依次取适配器产出的 <see cref="TokenStoreValue.ExpiresInSeconds"/>、<paramref name="absoluteExpirationRelativeToNow"/>，两者皆缺省则不写穿访问令牌。
+    /// <paramref name="postEvictionCallback"/> 在本显式移除、替换或压缩驱逐条目时触发；<paramref name="slidingExpiration"/> 只存储不生效（过期判定归管线）。
     /// </remarks>
     public void Set(string key, T? value, TimeSpan? absoluteExpirationRelativeToNow, TimeSpan? slidingExpiration, Action<string>? postEvictionCallback = null)
     {
@@ -352,8 +303,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <inheritdoc />
-    /// <remarks>失效语义：镜像移除 + 写穿 store 删除（登出 / 令牌失效必须落到持久层，防 C6）。
-    /// 与 <see cref="MemoryCacheTokenCache{T}.TryRemove"/> 一致，显式移除不触发驱逐回调。</remarks>
+    /// <remarks>移除镜像并写穿删除持久层条目；显式移除不触发驱逐回调。</remarks>
     public bool TryRemove(string key, out T? removed)
     {
         if (_disposed)
@@ -374,10 +324,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// 仅对<b>镜像</b>做 LRU 压缩（store 侧过期由其自身 TTL 负责，不回删 —— 镜像驱逐是内存压力行为，
-    /// 不是失效语义）。被驱逐条目会触发其登记的驱逐回调（若在 Set 时传入）。
-    /// </remarks>
+    /// <remarks>仅对镜像做 LRU 压缩，不回删 store（store 侧过期由其自身 TTL 负责）；被驱逐条目触发其登记的驱逐回调。</remarks>
     public void Compact(double percentage)
     {
         if (_disposed || percentage <= 0)
@@ -404,8 +351,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     /// <inheritdoc />
     /// <remarks>
     /// 清空镜像并写穿删除：租户维度调用 <see cref="ITokenStore.ClearAsync"/>；
-    /// 用户维度<b>逐键</b>映射为按 (userId, tokenType) 删除 —— 不调用 <see cref="IUserTokenStore"/> 继承的
-    /// <see cref="ITokenStore.ClearAsync"/>（其语义是清空全部用户，误伤面不可接受，见治理方案 §5.3.1 ④）。
+    /// 用户维度逐键按 (userId, tokenType) 删除，不调用继承的 <see cref="ITokenStore.ClearAsync"/>（其语义是清空全部用户）。
     /// </remarks>
     public void Clear()
     {
@@ -429,8 +375,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <inheritdoc />
-    /// <remarks>默认不释放内层 store（不变量 #2）；仅当构造时显式传入 <c>ownsInnerStore: true</c> 且内层实现了
-    /// <see cref="IDisposable"/> 才代管释放。</remarks>
+    /// <remarks>默认不释放内层 store，仅当构造时传入 ownsInnerStore 为 true 且内层实现 <see cref="IDisposable"/> 才代管释放。</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -451,7 +396,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// 租户维度冷启动水合：枚举 store 的全部 tokenType，经 <c>valueFactory</c> 构建缓存值后放入镜像。
+    /// 租户维度冷启动水合：枚举 store 的全部 tokenType，经值工厂构建缓存值后放入镜像。
     /// </summary>
     /// <param name="storeKeyToCacheKey">store tokenType → cacheKey 的反映射（水合方向）；null = 恒等映射。
     /// 需与构造时的 <c>storeKeyMapper</c> 互逆，否则镜像键与写穿键不成对。</param>
@@ -527,7 +472,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// 重放补偿队列中写穿失败的条目（不变量 #5 的恢复动作）。可在宿主的定时器 / 健康检查中周期调用。
+    /// 重放补偿队列中写穿失败的条目，可在宿主定时器或健康检查中周期调用。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>本次重放中写穿成功的条目数（仍失败的条目保留在队列中）。</returns>
@@ -571,18 +516,13 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
         return succeeded;
     }
 
-    // ---- S2：IAsyncTokenCache<T> 真穿透 ----
+    // ---- IAsyncTokenCache<T> 读穿透实现 ----
 
     /// <inheritdoc />
     /// <remarks>
-    /// 读穿透：<b>镜像优先</b>（命中即返回，保住热路径零 I/O）；镜像未命中时直达 store 读取并回填镜像
-    /// —— 冷启动无需先水合，多实例下其他实例写入的数据在本地未命中时即可读到。
-    /// 镜像命中但 store 已被其他实例轮换的窗口仍存在（方案 B 固有限制，见类 remarks）。
-    /// <b>故障降级</b>：store 读抛非取消异常时按「未命中」处理（记 Warning + <see cref="ReadThroughFailures"/> 计数，
-    /// 返回 null 使调用方回落 API 刷新）——与写路径补偿队列对齐，存储抖动不恶化为业务调用方异常；
-    /// 取消异常（<see cref="OperationCanceledException"/>）原样上抛，与写路径过滤器一致。
-    /// <paramref name="key"/> 必须与写入方向同用一套键映射（用户维度按 <c>userKeyMapper</c> 反解
-    /// (userId, tokenType)；租户维度按 <c>storeKeyMapper</c> 映射），键映射是宿主的一致性责任。
+    /// 镜像优先，未命中时直达 store 读取并回填，冷启动无需先水合；镜像命中但 store 已被其他实例轮换的窗口仍存在。
+    /// store 读抛非取消异常时按未命中处理（记 Warning 并累加 <see cref="ReadThroughFailures"/>，返回 null 由调用方回落刷新）；
+    /// 取消异常原样上抛。<paramref name="key"/> 须与写入方向使用同一套键映射。
     /// </remarks>
     public async ValueTask<T?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -642,9 +582,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <inheritdoc />
-    /// <remarks>与同步 <see cref="Set(string,T,System.TimeSpan?,System.TimeSpan?,System.Action{string}?)"/> 相同的
-    /// 失效 / TTL 推导语义（value 为 null 或值适配器返回 null 均按<b>删除该键</b>写穿），但<b>等待</b>写穿完成
-    /// （await 而非后台续体）；任何写穿失败（含删除）均走补偿队列，不抛出。</remarks>
+    /// <remarks>失效与 TTL 推导语义与同步 Set 相同，但等待写穿完成；写穿失败（含删除）走补偿队列，不抛出。</remarks>
     public async ValueTask SetAsync(string key, T? value, CancellationToken cancellationToken = default)
     {
         if (_disposed)
@@ -668,8 +606,8 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
         var storeValue = AdaptValue(key, value);
         if (storeValue == null)
         {
-            // 与同步 Set 一致（§5.3.1 ②）：值适配器返回 null = 删除该键的持久层状态，
-            // 而非静默 no-op —— 否则异步路径会让已失效条目残留在 store 中（登出/失效覆盖缺口）。
+            // 值适配器返回 null 表示删除该键的持久层状态，而非静默跳过，
+            // 否则已失效条目会残留在 store 中。
             try
             {
                 await WriteThroughCoreAsync(key, storeValue: null, absoluteExpirationRelativeToNow: null).ConfigureAwait(false);
@@ -692,7 +630,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <inheritdoc />
-    /// <remarks>镜像移除 + <b>等待</b> store 删除（失效必须落到持久层，防 C6），返回被移除的值。</remarks>
+    /// <remarks>移除镜像并等待 store 删除（失效必须落到持久层），返回被移除的值。</remarks>
     public async ValueTask<T?> RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         if (_disposed)
@@ -718,7 +656,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
         string? access, refresh;
         if (userId != null)
         {
-            // 用户维度：userId 显式贯穿（水合方向的镜像键由 tokenType 派生，不可反解 userId），只走带 userId 的成员（C7）
+            // 用户维度：userId 显式贯穿（镜像键由 tokenType 派生，不可反解 userId），只走带 userId 的成员
             access = await _userStore!.GetAccessTokenAsync(userId, tokenType, cancellationToken).ConfigureAwait(false);
             refresh = await _userStore.GetRefreshTokenAsync(userId, tokenType, cancellationToken).ConfigureAwait(false);
         }
@@ -763,7 +701,7 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     }
 
     /// <summary>
-    /// 写穿核心：删除（storeValue == null）或按维度写入。异常上抛，由 <see cref="RunWriteThrough"/> / 重放路径统一处置。
+    /// 写穿核心：storeValue 为 null 时删除，否则按维度写入；异常上抛，由调用方统一补偿处置。
     /// </summary>
     private async Task WriteThroughCoreAsync(string key, TokenStoreValue? storeValue, TimeSpan? absoluteExpirationRelativeToNow)
     {
@@ -792,8 +730,8 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
     {
         if (value.AccessToken != null)
         {
-            // TTL 推导（不变量 #4 / C1）：优先取值适配器从令牌自身过期字段推导的剩余时长（与管线判定同源），
-            // Set 的绝对过期仅作回退；皆缺省则跳过访问令牌写穿（宁缺勿滥，防 store 以无界 TTL 滞留令牌）。
+            // TTL 推导：优先用值适配器从令牌自身过期字段推导的剩余时长（与管线判定同源），
+            // 绝对过期参数仅作回退；两者皆缺省则跳过访问令牌写穿，避免 store 以无界 TTL 滞留令牌。
             var expiresInSeconds = value.ExpiresInSeconds > 0
             ? value.ExpiresInSeconds
             : absoluteExpirationRelativeToNow.HasValue
@@ -838,8 +776,8 @@ public class TokenStoreBackedTokenCache<T> : ITokenCache<T>, IAsyncTokenCache<T>
 
     private void RunWriteThrough(Task operation, string key)
     {
-        // 同步完成的 store（如 MemoryTokenStore 的 Task.FromResult）当帧收尾 —— 契约测试确定性；
-        // 真异步 store（如 Redis）走后台续体，失败进补偿队列（不变量 #5）。
+        // 同步完成的 store 当帧收尾，保证契约测试确定性；
+        // 真异步 store 走后台续体，失败进补偿队列。
         if (operation.Status == TaskStatus.RanToCompletion)
             return;
 

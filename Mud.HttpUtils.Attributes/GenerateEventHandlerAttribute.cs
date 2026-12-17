@@ -8,26 +8,17 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记类以生成事件处理器（Event Handler）代码。
+/// 标注类由生成器产出事件处理器实现。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于类上，指示源代码生成器为此类生成事件处理器实现。
-/// 通常用于处理 Webhook 或事件驱动的场景，如飞书事件订阅等。
-/// </para>
+/// 适用于 Webhook 等事件驱动场景；生成的类名、命名空间、构造签名与请求头类型由本特性属性指定。
 /// </remarks>
 /// <example>
-/// <code>
 /// [GenerateEventHandler(EventType = "message")]
 /// public class MessageEventHandler : IEventHandler
 /// {
-///     public Task HandleAsync(EventContext context)
-///     {
-///         // 处理消息事件
-///         return Task.CompletedTask;
-///     }
+///     public Task HandleAsync(EventContext context) => Task.CompletedTask;
 /// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
 public sealed class GenerateEventHandlerAttribute : Attribute

@@ -11,22 +11,10 @@ using System.Diagnostics;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// HTTP响应缓存拦截器,用于实现HTTP响应的缓存管理功能。
-/// </summary>
+/// <summary>提供 HTTP 响应缓存拦截。</summary>
 /// <remarks>
-/// <para>此类实现了 <see cref="IHttpResponseInterceptor"/> 接口,提供了响应缓存的能力。</para>
-/// <para>主要功能:</para>
-/// <list type="bullet">
-/// <item>从缓存中获取已缓存的响应数据</item>
-/// <item>将响应数据存储到缓存中,支持设置过期时间</item>
-/// <item>移除指定的缓存项</item>
-/// <item>记录缓存操作的日志</item>
-/// </list>
-/// <para>缓存拦截器的顺序为100,可以在请求管道中适当位置执行。</para>
-/// <para>G29：缓存查找键保持原样（掩码值不能用作查找键，否则破坏命中语义），
-/// 仅日志与诊断事件等<strong>遥测输出</strong>经掩码处理。掩码器可选注入，
-/// 缺省回退 <see cref="MessageSanitizer"/> 内置词表（与 M2-#18 回退链同口径）。</para>
+/// 拦截顺序 100；缓存查找键使用原始值，仅日志与诊断事件经脱敏处理。
+/// 脱敏器未注入时回退 <see cref="MessageSanitizer"/> 内置词表。
 /// </remarks>
 /// <seealso cref="IHttpResponseInterceptor"/>
 /// <seealso cref="IHttpResponseCache"/>
@@ -39,9 +27,7 @@ public class CacheResponseInterceptor(
     private readonly ILogger<CacheResponseInterceptor> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly ISensitiveDataMasker? _sensitiveDataMasker = sensitiveDataMasker;
 
-    /// <summary>
-    /// G29：遥测输出专用的脱敏缓存键（缓存查找仍用原始 key）。
-    /// </summary>
+    /// <summary>返回遥测输出用的脱敏缓存键。</summary>
     private string SafeKey(string key)
     => MessageSanitizer.SanitizeWith(_sensitiveDataMasker, key, 200);
 

@@ -429,15 +429,16 @@ internal class EventHandlerSourceGenerator : TransitiveCodeGenerator
     }
 
     /// <summary>
-    /// 报告 EHSG001「事件处理器代码生成错误」诊断。
+    /// 报告事件处理器生成错误 EHSG001。
     /// </summary>
     /// <remarks>
-    /// [GEN-13][§8.1] {0} 统一传目标类名（<paramref name="syntax"/> 的声明名），
-    /// 避免「为类  生成…」空前缀（旧实现错误地把基类名 baseClassName 传给 {0}）。
+    /// <para>
+    /// 消息的 {0} 统一取目标类名（<paramref name="syntax"/> 的声明名），不取基类名。
+    /// </para>
     /// </remarks>
     /// <param name="context">源代码生成上下文。</param>
     /// <param name="syntax">目标事件类声明。</param>
-    /// <param name="message">错误描述（{1}）。</param>
+    /// <param name="message">错误描述。</param>
     private static void ReportGenerationError(SourceProductionContext context, ClassDeclarationSyntax syntax, string message)
     {
         context.ReportDiagnostic(Diagnostic.Create(

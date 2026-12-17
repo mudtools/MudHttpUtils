@@ -15,14 +15,14 @@ namespace Mud.HttpUtils.HttpInvoke.Implementation;
 /// <remarks>
 /// <para>
 /// 占位成员在运行期调用会抛 <see cref="System.NotSupportedException"/>。
-/// 因此「发射占位实现」<b>必须</b>有编译期诊断陪跑，否则会把原本的编译期错误
+/// 因此「发射占位实现」必须有编译期诊断陪跑，否则会把原本的编译期错误
 /// （CS0535）降级为运行期故障 —— 这是本缺陷修复过程中刻意避免的安全退化。
 /// </para>
 /// <para>
-/// 调用约定：<b>每次真正发射占位实现时都必须调用 <see cref="ReportUnsupportedMember"/></b>，
+/// 调用约定：每次真正发射占位实现时都必须调用 <see cref="ReportUnsupportedMember"/>，
 /// 即使该成员上已有更具体的诊断（MUD001/MUD002/HTTPCLIENT004/005/008/009/017）。
 /// 两害相权取其轻：多报一条同源诊断，优于占位实现完全静默 ——
-/// 因为更具体的诊断可能是<b>分析器</b>诊断，而实测「生成器报出 Error + NotConfigurable 诊断时，
+/// 因为更具体的诊断可能是分析器诊断，而实测「生成器报出 Error + NotConfigurable 诊断时，
 /// 本次编译的分析器诊断整体不再呈现」，届时占位实现将没有任何提示。
 /// </para>
 /// </remarks>
@@ -47,22 +47,16 @@ internal static class ContractPlaceholder
     }
 
     /// <summary>
-    /// [SW-08] 解析占位成员的失败原因：对"接口继承了应用切换契约，但当前模式无法完整生成其成员"的场景，
-    /// 用<b>精确的迁移指引</b>替换通用原因，避免用户只看到"生成器不支持该成员形态"而无从下手。
+    /// 解析占位成员的失败原因。
     /// </summary>
     /// <param name="context">生成上下文。</param>
     /// <param name="member">未被实现的接口成员。</param>
     /// <param name="defaultReason">通用原因（非切换契约场景原样返回）。</param>
-    /// <returns>用于 <c>HTTPCLIENT024</c> 消息的原因文本。</returns>
+    /// <returns>用于 HTTPCLIENT024 消息的原因文本。</returns>
     /// <remarks>
     /// <para>
-    /// 仅当<b>被补全成员确实来自切换契约接口</b>（<c>IAppContextSwitcher</c> / <c>IAppScopeSwitcher</c> /
-    /// <c>IAppContextHolder</c>）时才给出切换相关的指引 —— 否则接口自身声明的其它不可生成成员（如事件）
-    /// 会被误导为该契约问题。
-    /// </para>
-    /// <para>
-    /// 不新增诊断 ID：该场景本已由既有 <c>HTTPCLIENT024</c>（Error）拦截，新增描述符会带来同处双 Error 噪音，
-    /// 且需要额外的发布跟踪（<c>RS2008</c>）与 README 诊断表同步。
+    /// 仅当成员确实声明自切换契约接口时才给出切换相关指引，否则接口自身声明的其它成员会被误导为该契约问题。
+    /// 复用 HTTPCLIENT024 而不新增诊断 ID，避免同一处出现双 Error。
     /// </para>
     /// </remarks>
     public static string ResolveReason(GeneratorContext context, ISymbol member, string defaultReason)
@@ -104,25 +98,15 @@ internal static class ContractPlaceholder
     private const string GlobalAppContextHolder = "global::Mud.HttpUtils.IAppContextHolder";
 
     /// <summary>
-    /// 判断接口成员是否<b>已由使用方在 partial 实现类中手写实现</b>。
+    /// 判断接口成员是否已由使用方手写实现。
     /// </summary>
     /// <param name="context">生成上下文。</param>
     /// <param name="member">待发射占位的接口成员。</param>
-    /// <returns>已由使用方实现则返回 <c>true</c>（调用方应跳过占位成员）。</returns>
+    /// <returns>已由使用方实现则返回 true，调用方应跳过占位成员。</returns>
     /// <remarks>
     /// <para>
-    /// <b>为什么需要</b>：占位实现落地前，生成器对无法处理的成员<b>直接跳过</b>，
-    /// 使用方可在同一 partial 实现类中手写补齐（当时唯一可行的写法）。
-    /// 占位实现落地后，若仍为该成员发射占位，就会与使用方手写的成员构成重复定义（<c>CS0111</c>）——
-    /// 即把「原本可编译的既有代码」变成编译失败。
-    /// </para>
-    /// <para>
-    /// 因此发射占位前先探测实现类是否已有同名同参成员：有则视为使用方自行实现（与 <c>[IgnoreGenerator]</c> 等效），
-    /// 生成器让路。若使用方手写的签名与接口不匹配，则回到占位实现落地前的行为（<c>CS0535</c>），不会更糟。
-    /// </para>
-    /// <para>
-    /// 探测范围仅限实现类自身（生成器产出的类），不含 <c>InheritedFrom</c> 基类的成员 ——
-    /// 基类实现的场景已由 <c>GeneratorContext.HasInheritedFrom</c> 在调用方先行排除。
+    /// 为 true 时不得再发射占位，否则与使用方手写成员构成重复定义。探测范围仅限实现类自身，
+    /// 基类实现的场景由调用方按继承配置先行排除。
     /// </para>
     /// </remarks>
     public static bool IsImplementedByUser(GeneratorContext context, ISymbol member)

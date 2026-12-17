@@ -11,24 +11,10 @@ using System.Text.Json.Serialization;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 基于 <see cref="JsonSerializer"/> 的 <see cref="IHttpContentSerializer"/> 默认实现。
-/// 同时实现 <see cref="ISynchronousContentSerializer"/>、<see cref="ISynchronousContentDeserializer"/>、
-/// <see cref="IStreamingContentSerializer"/> 三个可选能力接口，支持同步 fast-path 与流式反序列化。
-/// </summary>
+/// <summary>基于 System.Text.Json 的内容序列化实现。</summary>
 /// <remarks>
-/// <para>
-/// 此实现行为等价于直接调用 <c>JsonSerializer</c>，保证向后兼容。
-/// 请求体序列化使用 <see cref="StringContent"/> 包装 JSON 字符串（与原 EnhancedHttpClient 行为一致）。
-/// </para>
-/// <para>
-/// <b>Native AOT</b>：构造时传入的 options 应包含 <c>TypeInfoResolver</c>
-/// （由 <c>JsonSerializerContext</c> 提供），以确保 AOT 下序列化/反序列化路径安全。
-/// </para>
-/// <para>
-/// <b>v3.3 Phase 1 T1.3</b>：实现 <see cref="ISynchronousContentSerializer"/> 启用 STJ 源生成 fast-path
-/// （<c>SerializeToUtf8Bytes</c> / <c>Utf8JsonWriter</c>）。
-/// </para>
+/// 同时支持同步字节与流式反序列化。AOT 场景下传入的选项必须携带源生成解析器，
+/// 否则构造时抛 <see cref="InvalidOperationException"/>。
 /// </remarks>
 public class SystemTextJsonContentSerializer : IHttpContentSerializer,
  ISynchronousContentSerializer, ISynchronousContentDeserializer, IStreamingContentSerializer
@@ -43,21 +29,13 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
     /// </summary>
     public JsonSerializerOptions Options => _options;
 
-    /// <summary>
-    /// 初始化 <see cref="SystemTextJsonContentSerializer"/> 实例。
-    /// </summary>
+    /// <summary>创建基于 System.Text.Json 的序列化器。</summary>
+    /// <param name="options">JSON 序列化选项；为 null 时使用库内置上下文合并后的默认选项。</param>
+    /// <exception cref="InvalidOperationException">Native AOT 下选项未携带类型解析器时抛出。</exception>
     /// <remarks>
-    /// <b>options 所有权（M7-HC-06）</b>：本构造按<b>引用</b>持有 <paramref name="options"/>
-    /// （<see cref="Options"/> 暴露同一实例），所有权归调用方——注入后请勿修改，
-    /// 否则首次序列化前的修改会作用于所有使用点，首次序列化后 options 变只读再修改会抛
-    /// <see cref="InvalidOperationException"/>。注意与 DI 路径语义不同：<c>IHttpContentSerializer</c>
-    /// 的 DI 注册路径按 <c>new JsonSerializerOptions(injected)</c> <b>副本合并</b>，注入后修改原实例不影响已构建的序列化器。
+    /// 按引用持有 <paramref name="options"/> 并原样经 <see cref="Options"/> 暴露，所有权归调用方：
+    /// 首次序列化前修改会作用于所有使用点，之后修改会抛 <see cref="InvalidOperationException"/>。
     /// </remarks>
-    /// <param name="options">JSON 序列化选项。为 null 时使用 <see cref="HttpContentSerializerFactory.BuildOptions"/> 合并库内置上下文后的默认选项。</param>
-    /// <exception cref="InvalidOperationException">
-    /// 在 Native AOT 运行时而 <paramref name="options"/> 未携带 <c>TypeInfoResolver</c> 时抛出，
-    /// 以避免运行期静默的反射失败。
-    /// </exception>
     public SystemTextJsonContentSerializer(JsonSerializerOptions? options = null)
     {
         var resolved = options ?? HttpContentSerializerFactory.BuildOptions(null);
@@ -79,14 +57,8 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 序列化经 <see cref="JsonSerializerOptions.TypeInfoResolver"/> 解析 <typeparamref name="T"/> 的元数据。
-    /// <b>Native AOT 契约</b>：options 必须携带源生成 <c>JsonSerializerContext</c> 且覆盖
-    /// <typeparamref name="T"/>；否则运行时会抛出受控异常（见构造函数守卫与
-    /// <c>IAotJsonContentSerializer</c>）。
-    /// <para>
-    /// [T4 修复] options 槽位接受 <c>JsonSerializerOptions</c> 或 <c>JsonTypeInfo&lt;T&gt;</c>，
-    /// 与 <see cref="Deserialize{T}(string, object?)"/> 全方法对称。
-    /// </para>
+    /// AOT 契约：选项必须携带源生成的类型解析器且覆盖 <typeparamref name="T"/>，否则运行时抛受控异常。
+    /// 选项槽位接受 <see cref="JsonSerializerOptions"/> 或 <see cref="System.Text.Json.Serialization.Metadata.JsonTypeInfo{T}"/>。
     /// </remarks>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
     Justification = "契约要求：AOT 下 options 的 TypeInfoResolver 恒为源生成上下文（构造函数守卫强制），序列化不需要反射元数据。")]
@@ -164,9 +136,8 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
 
     /// <inheritdoc/>
     /// <remarks>
-    /// <b>非 AOT 路径</b>：使用运行时 <see cref="System.Type"/> 分派，AOT 下需要动态元数据生成。
-    /// AOT 场景请改用 <c>IAotJsonContentSerializer</c> 的 <c>JsonTypeInfo&lt;T&gt;</c> 重载，
-    /// 或泛型重载 <see cref="Serialize{T}(T, object?)"/>。
+    /// 按运行时类型分派，需要动态元数据，AOT 下不可用。
+    /// AOT 场景请改用 <see cref="IAotJsonContentSerializer"/> 的类型元数据重载。
     /// </remarks>
 #if NET6_0_OR_GREATER
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Serialize(object, Type, options) 使用运行时类型分派，Native AOT 不支持。请改用 IAotJsonContentSerializer.Serialize<T>(item, JsonTypeInfo<T>)。")]
@@ -254,14 +225,10 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
         return options as JsonSerializerOptions ?? _options;
     }
 
-    /// <summary>
-    /// 空响应体容忍反序列化 —— 空流返回 <c>default(T)</c>，非空流照常反序列化。
-    /// </summary>
+    /// <summary>反序列化并容忍空响应体。</summary>
     /// <remarks>
-    /// 背景：chunked 响应无 Content-Length，空体不会命中调用方的 <c>Content-Length == 0</c> 预检，
-    /// 此前会直接进入 <c>JsonSerializer.DeserializeAsync</c> 并抛 JsonException。
-    /// 可 seek 的流（缓冲/内存流）直接判断长度，零额外读取；不可 seek 的网络流探测首字节，
-    /// EOF 视为空体，否则经 <see cref="PrependedByteStream"/> 回填首字节后反序列化（不丢字节）。
+    /// 空体返回默认值而非抛异常，覆盖 chunked 响应无 Content-Length 的情形。
+    /// 可 seek 流直接判断长度；不可 seek 流探测首字节，EOF 视为空体，否则回填后反序列化。
     /// </remarks>
     private static async Task<T?> DeserializeWithEmptyToleranceAsync<T>(
     Stream stream,
@@ -362,8 +329,8 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 使用 <c>SerializeToUtf8Bytes</c> 同步路径返回 <see cref="ByteArrayContent"/>（启用 STJ 源生成 fast-path）。
-    /// netstandard2.0 下回退到 <c>Serialize&lt;T&gt;</c> + <see cref="StringContent"/>。
+    /// 使用 UTF-8 字节同步路径返回 <see cref="ByteArrayContent"/>（走源生成快路径）；
+    /// netstandard2.0 下返回 <see cref="StringContent"/>。
     /// </remarks>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
     Justification = "契约要求：AOT 下 options 的 TypeInfoResolver 恒为源生成上下文（构造函数守卫强制），同步序列化不需要反射元数据。")]
@@ -400,9 +367,7 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
     // ========================================================================
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// 委托现有 <see cref="Deserialize{T}(string, object?)"/> 实现（已有 <c>JsonTypeInfo&lt;T&gt;</c> fast-path）。
-    /// </remarks>
+    /// <remarks>与字符串反序列化语义一致，包含空内容返回默认值的处理。</remarks>
     public T? DeserializeFromString<T>(string content)
     {
         return Deserialize<T>(content);
@@ -414,8 +379,8 @@ public class SystemTextJsonContentSerializer : IHttpContentSerializer,
 
     /// <inheritdoc/>
     /// <remarks>
-    /// <para><see cref="StreamingContentFormat.JsonLines"/>：逐行读取，每行反序列化为一个 <typeparamref name="T"/>。</para>
-    /// <para><see cref="StreamingContentFormat.JsonArray"/>：使用 <c>DeserializeAsyncEnumerable&lt;T&gt;</c> 增量枚举（net6+）。</para>
+    /// JSON Lines 逐行读取，每行反序列化为一个 <typeparamref name="T"/>；
+    /// JSON Array 增量枚举数组元素，需要 net6.0 及以上。
     /// </remarks>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
     Justification = "NDJSON/流式路径经 _options 的源生成 resolver 解析元素类型；AOT 契约由构造函数守卫保证。")]

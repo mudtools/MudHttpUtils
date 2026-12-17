@@ -14,19 +14,8 @@ namespace Mud.HttpUtils;
 public abstract partial class TokenManagerBase
 {
     /// <inheritdoc />
-    // Dispose 补充缓存释放，且不再 Dispose SemaphoreSlim。
-    // 1. 补上 _tokenCache.Dispose()（原实现仅 Clear()，未释放缓存底层资源）。
-    // 2. _keyedLockTable.Dispose() 与 KeyedLockTable 内部"不 Dispose SemaphoreSlim"决策一致：
-    //    SemaphoreSlim.Dispose 与在途 WaitAsync/Release 并存会抛 ObjectDisposedException，
-    //    破坏"Dispose 后允许在途请求完成、其 Release 不抛异常"的契约。
-    // SR-H1（P1.3，D3）Dispose 链重构：可重入 + 每步幂等。
-    // 原实现第一行 if (_disposed) return; 在派生类（如 UserTokenManagerBase）先行置位 _disposed 后
-    // 调 base.Dispose 时直接早退，导致基类维护 Timer / 锁表 / 缓存永不释放（修复引入的回归）。
-    // 新契约（写入基类 XML 文档，见本类 remarks）：
-    //   1) Dispose(bool) 可重入、幂等；不以 _disposed 早退（派生类置位后仍须执行基类释放）。
-    //   2) 派生类覆写时应在开头自行检查/置位 _disposed，
-    //      且无论标志状态如何都必须调用 base.Dispose(disposing)。
-    //   3) 各释放步骤自身幂等。
+    // 释放顺序：停止维护定时器 → 释放锁表 → 释放缓存；各步骤自身幂等，且不以 _disposed 早退。
+    // 锁表不释放信号量，以保证在途等待者的 Release 不抛 ObjectDisposedException。
     protected virtual void Dispose(bool disposing)
     {
         _disposed = true;                        // 幂等置位（volatile 写）
@@ -40,29 +29,27 @@ public abstract partial class TokenManagerBase
     }
 
     /// <summary>
-    /// SR-H1（P1.3）测试观测钩子：维护 Timer 是否仍在运行（经 InternalsVisibleTo 供测试断言 Dispose 后 Timer 停止）。
+    /// 维护定时器是否仍在运行。
     /// </summary>
     internal bool TimersActive => !_timersStopped;
 
     /// <summary>
-    /// 是否已释放。供 <c>TokenRefreshHelper</c>（Client 程序集）区分
-    /// 「管理器已被释放（应反注册）」与「管理器<b>暂时</b>不可用（不应永久反注册）」。
+    /// 是否已释放，供后台刷新服务区分「已释放应反注册」与「暂不可用」。
     /// </summary>
     internal bool IsDisposed => _disposed;
 
     /// <summary>
-    /// SR-M5（P3.3）测试观测钩子：作用域缓存当前条目数（供断言硬上限 LRU 收敛）。
+    /// 作用域缓存当前条目数。
     /// </summary>
     internal int CacheCountInternal => _tokenCache.Count;
 
     /// <summary>
-    /// R-P2-03 测试观测钩子：当前是否已置下"待 LRU 收敛"脏标记（常态超限应置位、锁内不应已收敛）。
+    /// 是否已置下待 LRU 收敛的标记。
     /// </summary>
     internal bool CompactRequestedForTest => Volatile.Read(ref _compactRequested) == 1;
 
     /// <summary>
-    /// R-P2-03 测试观测钩子：在<b>测试线程</b>上同步执行一次维护回调（等价于定时器触发一次），
-    /// 使"锁外收敛"可被确定性断言，而不必等待真实定时器周期。
+    /// 同步执行一次维护回调，等价于定时器触发一次。
     /// </summary>
     internal void RunMaintenanceForTest() => CleanupExpiredTokens(null);
 

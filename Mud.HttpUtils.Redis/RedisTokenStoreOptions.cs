@@ -11,9 +11,7 @@ namespace Mud.HttpUtils.Redis;
 /// 官方分布式令牌存储（<see cref="RedisTokenStore"/>）的配置。
 /// </summary>
 /// <remarks>
-/// 键布局见 <see cref="RedisTokenStoreKeyBuilder"/>：<c>{KeyPrefix}:{tokenType}:{appKey}:access|refresh</c>
-/// （appKey 段为空时取 <see cref="SharedAppKeySegment"/>，与方案的
-/// <c>mud:httputils:{tokenType}:{appKey}</c> 基形一致，<c>:access</c>/<c>:refresh</c> 为字段判别后缀）。
+/// 键布局由 <see cref="RedisTokenStoreKeyBuilder"/> 定义；<see cref="AppKey"/> 为空时落到共享命名空间段。
 /// </remarks>
 public sealed class RedisTokenStoreOptions
 {
@@ -27,7 +25,7 @@ public sealed class RedisTokenStoreOptions
     public const string SharedAppKeySegment = "shared";
 
     /// <summary>
-    /// 键前缀。默认 <c>mud:httputils</c>（与方案 钉死的键前缀一致）。
+    /// 键前缀，默认 <c>mud:httputils</c>。
     /// </summary>
     public string KeyPrefix { get; set; } = "mud:httputils";
 
@@ -37,13 +35,11 @@ public sealed class RedisTokenStoreOptions
     public string? AppKey { get; set; }
 
     /// <summary>
-    /// 兜底 TTL：写入侧无过期信息（<c>expiresInSeconds &lt;= 0</c>）时使用。
-    /// 为 <c>null</c> 时对应键不设 TTL（Redis 侧永久保留，直至被移除/覆盖）。
-    /// <para>
-    /// 安全默认（C1，宁缺勿滥）：<b>不设置</b>兜底 TTL 时无界滞留的风险由宿主承担，
-    /// 建议生产环境显式配置（如 30 天）。
-    /// </para>
+    /// 兜底 TTL：写入侧无过期信息时使用。
     /// </summary>
+    /// <remarks>
+    /// 为 <c>null</c> 时对应键不设 TTL（永久保留，直至被移除或覆盖）；建议生产环境显式配置。
+    /// </remarks>
     public TimeSpan? DefaultTtl { get; set; }
 
     /// <summary>
@@ -52,32 +48,20 @@ public sealed class RedisTokenStoreOptions
     public int Database { get; set; } = -1;
 
     /// <summary>
-    /// 写入侧启用 <b>v2 版本化信封</b>（<c>v2:{expiresInSeconds}|{token}</c> + 显式过期态
-    /// <c>v2:expired|</c>）。默认 <c>false</c> = 逐位沿用默认形态 <c>{expiresInSeconds}|{token}</c>（零行为变化）。
+    /// 写入侧是否启用版本化信封。默认 <c>false</c>。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>两阶段切换纪律</b>：<b>先升级全部读取实例</b>（已含 v2 前缀识别的库版本），再开启本开关。
-    /// 旧版本 reader 读到 v2 值必然解码失败（前导段 <c>v2:3600</c> / <c>v2:expired</c> 非数值 ⇒
-    /// <c>null</c> = miss），方向安全（不会把过期值误判为有效令牌，走刷新路径），
-    /// 但会造成旧实例持续 miss 与重复刷新风暴；逆序切换（写入方先升级）被明令禁止。
-    /// </para>
-    /// <para>
-    /// 开启时必须同时置 <see cref="AcknowledgeVersionedEnvelopeReadersUpgraded"/> ——
-    /// 未确认时构造 <see cref="RedisTokenStore"/> 直接 fail-fast（见该属性说明）。
-    /// </para>
+    /// 启用后写入带 v2 前缀与显式过期态的信封；须先升级全部读取实例再开启，
+    /// 并同时置 <see cref="AcknowledgeVersionedEnvelopeReadersUpgraded"/>，否则构造存储时抛异常。
     /// </remarks>
     public bool UseVersionedEnvelope { get; set; }
 
     /// <summary>
-    /// 两阶段切换的<b>显式确认</b> —— 声明「全部读取实例已升级至含 v2 解码的库版本」。
+    /// 确认全部读取实例已升级到可解码版本化信封的版本。
     /// </summary>
     /// <remarks>
-    /// 本库无法探测其他实例的库版本，故把 的混部署风险处置为<b>强制确认</b>：
-    /// <see cref="UseVersionedEnvelope"/> 为 <c>true</c> 而本项为 <c>false</c> 时，
-    /// 注册（<c>AddMudHttpRedisTokenStore</c>）与构造 <see cref="RedisTokenStore"/> 均立即抛出
-    /// <see cref="System.InvalidOperationException"/>，并在消息中给出两阶段切换步骤 ——
-    /// 杜绝「写入方先升级」的静默误配置。
+    /// 启用 <see cref="UseVersionedEnvelope"/> 而本项为 <c>false</c> 时，注册与构造均抛
+    /// <see cref="System.InvalidOperationException"/>，防止写入方先升级造成旧读取实例持续 miss。
     /// </remarks>
     public bool AcknowledgeVersionedEnvelopeReadersUpgraded { get; set; }
 }

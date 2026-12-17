@@ -8,22 +8,12 @@
 namespace Mud.HttpUtils.Generator.Consts;
 
 /// <summary>
-/// 生成器无条件发射的「应用切换 / 上下文持有」成员名清单（单一事实源）。
+/// 应用切换成员名的单一事实源。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>为什么需要</b>：这些成员名此前散落在 <c>InterfaceImplementationGenerator.RegisterInfrastructureMembers</c> 与
-/// <c>ConstructorGenerator</c> 的字符串字面量中，两侧必须手工保持一致 —— 任一处的成员名或门控条件改动而另一处未跟进，
-/// 就会出现「登记了但没发射」（占位实现缺失 → CS0535）或「发射了但没登记」（契约补全重复发射 → CS0111/CS0102）。
-/// 的 <c>UseAppScope</c> 漏登记即为该缺陷的真实案例。
-/// </para>
-/// <para>
-/// <b>范围</b>：本清单是<b>非 HttpClient 模式</b>下 <c>GenerateAppContextMembers</c> / <c>GenerateUseAppMethod</c> 发射的全部实例成员。
-/// 令牌相关成员（<c>GetTokenAsync</c> 等）由 <c>AccessTokenGenerator</c> 在 TokenManager 模式单独发射，不在本表。
-/// </para>
-/// <para>
-/// <b>守卫</b>：<c>AppSwitchMemberNamesTests</c> 真编译一个 Default 模式接口并反射生成类的 public 成员，
-/// 断言其 ⊇ 本表（成员名只来自本表 ⇒ 防漂移）。
+/// 登记与发射共用本表：漏登记会导致契约补全重复发射，多登记会导致占位实现缺失。
+/// 范围限非 HttpClient 模式下的应用上下文成员，令牌相关成员由令牌生成器单独发射，不在本表。
 /// </para>
 /// </remarks>
 internal static class AppSwitchMemberNames
@@ -43,7 +33,7 @@ internal static class AppSwitchMemberNames
     /// <summary>不可信 appKey 面：无作用域切换（已标 <c>[Obsolete]</c>，见 <see cref="UseAppScope"/>）。</summary>
     public const string UseApp = "UseApp";
 
-    /// <summary>不可信 appKey 面：作用域式切换的<b>唯一推荐入口</b>（<c>IAppScopeSwitcher.UseAppScope</c>）。</summary>
+    /// <summary>不可信 appKey 面：作用域式切换的唯一推荐入口（<c>IAppScopeSwitcher.UseAppScope</c>）。</summary>
     public const string UseAppScope = "UseAppScope";
 
     /// <summary>默认应用：无作用域切换（已标 <c>[Obsolete]</c>，见 <see cref="UseDefaultAppScope"/>）。</summary>
@@ -53,10 +43,13 @@ internal static class AppSwitchMemberNames
     public const string UseDefaultAppScope = "UseDefaultAppScope";
 
     /// <summary>
-    /// <b>无条件发射</b>的成员（非 HttpClient 模式）：Holder 面（<see cref="Current"/> / <see cref="SwitchTo"/> /
-    /// <see cref="BeginScope"/>）被请求执行链路与 <c>DefaultHttpRequestExecutor</c> 依赖，
-    /// 作用域面（<see cref="UseAppScope"/> / <see cref="UseDefaultAppScope"/>）是 <c>IAppScopeSwitcher</c> 的实现物（`SW-01`）。
+    /// 无条件发射的成员（非 HttpClient 模式）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Holder 面被请求执行链路依赖，作用域面是应用作用域切换契约的实现物。
+    /// </para>
+    /// </remarks>
     public static readonly string[] Unconditional =
     [
         Current,
@@ -67,12 +60,13 @@ internal static class AppSwitchMemberNames
     ];
 
     /// <summary>
-    /// <b>条件发射</b>的成员（）：仅当使用方接口（自身或任一基接口）<b>自行声明</b>同名成员时才发射。
+    /// 条件发射的成员：接口自身或基接口声明同名成员时才发射。
     /// </summary>
     /// <remarks>
-    /// 若无条件删除发射点，则"接口自行声明 <c>UseApp</c> 并要求生成器实现"的合法场景会落入契约补全
-    /// （<c>NotSupportedException</c> 占位 + <c>HTTPCLIENT024</c>（Error））⇒ 原本可编译的代码变为编译失败。
-    /// 门控判定见 <c>GeneratorContext.DeclaresUseAppMember</c> / <c>DeclaresUseDefaultAppMember</c>。
+    /// <para>
+    /// 无条件发射会让“接口自行声明并要求生成器实现”的合法场景落入契约补全占位，使原本可编译的代码编译失败。
+    /// 门控判定见生成器上下文的声明检测逻辑。
+    /// </para>
     /// </remarks>
     public static readonly string[] Conditional =
     [

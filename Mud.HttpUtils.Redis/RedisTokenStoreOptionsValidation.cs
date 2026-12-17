@@ -11,7 +11,7 @@ namespace Mud.HttpUtils.Redis;
 /// <see cref="RedisTokenStoreOptions"/> 的一致性校验（注册期与构造期共用单一事实源）。
 /// </summary>
 /// <remarks>
-/// 本库无法探测「是否还有其他实例运行旧版本库」，故把混部署风险处置为 <b>强制确认</b>：
+/// 本库无法探测「是否还有其他实例运行旧版本库」，故把混部署风险处置为 强制确认：
 /// 开启 v2 写入开关却不确认读取方已升级 = 明确的误配置，直接 fail-fast（不静默降级）。
 /// </remarks>
 internal static class RedisTokenStoreOptionsValidation

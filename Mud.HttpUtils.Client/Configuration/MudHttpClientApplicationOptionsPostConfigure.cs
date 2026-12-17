@@ -15,11 +15,9 @@ namespace Mud.HttpUtils;
 /// <see cref="MudHttpClientApplicationOptions"/> 的后置配置器。
 /// </summary>
 /// <remarks>
-/// 对「未配置 <see cref="MudHttpClientOptions.BaseAddress"/>」的客户端记录警告，使「已配置但不生效」不再静默。
-/// <para><b>语义</b>：缺 <c>BaseAddress</c> 的客户端<b>仍会被注册</b>（<c>TimeoutSeconds</c> /
-/// <c>DefaultHeaders</c> / <c>AllowCustomBaseUrls</c> 均生效），仅不支持相对 URL 请求。
-/// 早期版本在此处 <c>continue</c> 跳过注册，已修正与之矛盾的日志文案与本类注释。</para>
-/// 仅在 <c>AddMudHttpClientsFromConfiguration</c> 路径注册。
+/// 对未配置 <see cref="MudHttpClientOptions.BaseAddress"/> 的客户端记录警告。
+/// 缺基地址的客户端仍会被注册（超时、默认头、自定义基地址开关均生效），仅不支持相对 URL 请求。
+/// 仅在配置绑定的注册路径生效。
 /// </remarks>
 internal sealed class MudHttpClientApplicationOptionsPostConfigure
  : IPostConfigureOptions<MudHttpClientApplicationOptions>

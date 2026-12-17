@@ -17,7 +17,7 @@ namespace Mud.HttpUtils;
 /// <c>HTTP 401（默认语义，短路在前）|| 判定器判定为失效</c>。</para>
 /// <para>errcode 失效码集合、响应体解析等平台知识全部归属各平台 SDK（如 Mud.Wechat 的
 /// <c>WechatWorkTokenInvalidationDetector</c>），不进入通用框架。</para>
-/// <para>实现必须幂等且无副作用：判定器不得消费 <paramref name="response"/> 的内容流
+/// <para>实现必须幂等且无副作用：判定器不得消费 <c>response</c> 的内容流
 /// （调用方拿到的响应必须保持可读），不应抛出异常——除取消外的异常会被恢复执行器
 /// 降级为「未失效」处理并记 Warning。</para>
 /// </remarks>

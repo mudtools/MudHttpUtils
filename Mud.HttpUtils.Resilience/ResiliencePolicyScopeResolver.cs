@@ -13,9 +13,7 @@ internal static class ResiliencePolicyScopeResolver
     private const string ClientNamePropertyKey = "__mud_client_name";
 
     /// <summary>
-    /// P2-4：应用维度属性键（<see cref="ResilienceConstants.AppKeyPropertyKey"/>）。
-    /// 由执行器在调用弹性包装前写入；存在时追加进作用域键，使多应用共用同名客户端与
-    /// 同一 host 时熔断/超时计数不跨应用共享（层B 同口径）。
+    /// 应用维度属性键；执行器在调用弹性包装前写入。
     /// </summary>
     private const string AppKeyPropertyKey = ResilienceConstants.AppKeyPropertyKey;
 
@@ -37,7 +35,7 @@ internal static class ResiliencePolicyScopeResolver
         };
     }
 
-    /// <summary>P2-4：AppKey 存在时把作用域键扩为 <c>{baseKey}|app:{appKey}</c>（跨应用隔离熔断计数）。</summary>
+    /// <summary>AppKey 存在时把作用域键追加应用维度（跨应用隔离熔断计数）。</summary>
     private static string AppendAppKey(string baseKey, string? appKey)
         => string.IsNullOrEmpty(appKey) ? baseKey : $"{baseKey}|app:{appKey}";
 

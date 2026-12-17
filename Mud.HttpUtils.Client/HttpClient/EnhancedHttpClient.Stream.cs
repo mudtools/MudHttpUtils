@@ -474,22 +474,16 @@ public abstract partial class EnhancedHttpClient
 
     #region NDJSON 流式解析
 
-    /// <summary>
-    /// 从 NDJSON 流中逐行解析并异步枚举结果。
-    /// </summary>
-    /// <typeparam name="T">每行数据反序列化的目标类型。</typeparam>
+    /// <summary>逐行解析 NDJSON 流。</summary>
+    /// <typeparam name="T">每行数据的目标类型。</typeparam>
     /// <param name="stream">包含 NDJSON 内容的流。</param>
-    /// <param name="options">JSON 序列化选项；为 null 时使用 <see cref="JsonSerializer"/> 默认选项。</param>
-    /// <param name="contentSerializer">HTTP 内容序列化器，负责逐行反序列化。</param>
+    /// <param name="options">JSON 序列化选项，可为 null。</param>
+    /// <param name="contentSerializer">内容序列化器，负责逐行反序列化。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>流式返回的异步枚举。</returns>
     /// <remarks>
-    /// 此方法使用 <see cref="StreamReader"/> 读取流。调用方应负责释放底层 <paramref name="stream"/>（StreamReader 释放时也会释放流，重复释放是幂等的）。
-    /// <para>
-    /// <b>Native AOT 注意</b>：此重载使用开放泛型 <c>JsonSerializer.Deserialize&lt;T&gt;</c>，
-    /// AOT 场景下须确保 <typeparamref name="T"/> 已在 <c>JsonSerializerContext</c> 中声明，
-    /// 否则可能静默返回空对象。推荐使用接收 <c>JsonTypeInfo&lt;T&gt;</c> 的 <c>ParseNdJsonStreamAsync</c> 重载。
-    /// </para>
+    /// 释放枚举即释放底层流。AOT 场景须确保 <typeparamref name="T"/> 已在源生成上下文中声明，
+    /// 建议改用接收类型元数据的重载。
     /// </remarks>
 #if NET8_0_OR_GREATER
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("NDJSON 反序列化使用开放泛型 JsonSerializer.Deserialize<T>，AOT 场景须确保 T 已在 JsonSerializerContext 中声明。推荐使用 JsonTypeInfo<T> 重载。")]

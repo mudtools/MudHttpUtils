@@ -35,7 +35,7 @@ public interface ITokenRefreshBackgroundService
 
     /// <summary>
     /// 后台刷新是否已因 <see cref="TokenRefreshBackgroundOptions.StopOnError"/>
-    /// 或 <see cref="TokenRefreshBackgroundOptions.MaxConsecutiveFailures"/> 而<b>主动停止调度</b>。
+    /// 或 <see cref="TokenRefreshBackgroundOptions.MaxConsecutiveFailures"/> 而主动停止调度。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -43,7 +43,7 @@ public interface ITokenRefreshBackgroundService
     /// 若不主动探测，运维侧无法区分"服务在跑但没活干"与"服务已停止调度"。
     /// 可在健康检查中读取本属性。
     /// </para>
-    /// <para>正常的宿主停止（<c>StopAsync</c>）<b>不</b>使其为 <c>true</c>。</para>
+    /// <para>正常的宿主停止（<c>StopAsync</c>）不使其为 <c>true</c>。</para>
     /// </remarks>
     bool IsStopped { get; }
 
@@ -57,7 +57,7 @@ public interface ITokenRefreshBackgroundService
     /// 用于"IdP 短时故障导致连续失败达阈值 → 服务停止调度 → 故障恢复后人工/探针触发恢复"的场景，
     /// 避免必须重启进程。修复前不存在任何恢复通道：一次网络抖动即永久停止该管理器的后台刷新。
     /// </para>
-    /// <para><b>幂等</b>：服务仍在运行时调用本方法为无操作。</para>
+    /// <para>幂等：服务仍在运行时调用本方法为无操作。</para>
     /// <para>宿主正在停止（<c>StopAsync</c> 已触发）时不生效。</para>
     /// </remarks>
     Task RestartAsync(CancellationToken cancellationToken = default);

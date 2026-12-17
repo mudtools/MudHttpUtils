@@ -8,22 +8,22 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 跨进程<b>令牌刷新去重租约</b>契约 —— 多实例部署下，同一归属键（scopeKey）的并发刷新
+/// 跨进程令牌刷新去重租约契约 —— 多实例部署下，同一归属键（scopeKey）的并发刷新
 /// 经分布式租约去重，避免各实例各自发起一次真实刷新请求。
 /// </summary>
 /// <remarks>
-/// <para><b>分层定位</b>：本契约定义在抽象层（<see cref="TokenManagerBase"/> 消费），<b>不得</b>感知具体存储实现；
+/// <para>分层定位：本契约定义在抽象层（<see cref="TokenManagerBase"/> 消费），不得感知具体存储实现；
 /// Redis 实现随 <c>Mud.HttpUtils.Redis</c> 包提供。下游自建去重器可经本契约薄包装接入。</para>
-/// <para><b>语义约定</b>：
+/// <para>语义约定：
 /// <list type="bullet">
-/// <item><description><paramref name="leaseKey"/> 由调用方保证在刷新归属维度唯一
+/// <item><description><c>leaseKey</c> 由调用方保证在刷新归属维度唯一
 /// （<see cref="TokenManagerBase"/> 默认以 <c>{管理器键}:{scopeKey}</c> 构建）；实现方可追加命名空间前缀。</description></item>
-/// <item><description><paramref name="leaseTime"/> 为租约 TTL —— <b>持有方崩溃时租约自动过期</b>，
+/// <item><description><c>leaseTime</c> 为租约 TTL —— 持有方崩溃时租约自动过期，
 /// 不产生永久死锁；实现方不得颁发无 TTL 的租约。</description></item>
-/// <item><description>获取成功返回句柄；<b>释放必须校验所有权</b>（compare-and-del）——
-/// 租约过期后被其他实例重新获取时，前一持有方的迟到释放<b>不得</b>误删新持有方的租约。</description></item>
+/// <item><description>获取成功返回句柄；释放必须校验所有权（compare-and-del）——
+/// 租约过期后被其他实例重新获取时，前一持有方的迟到释放不得误删新持有方的租约。</description></item>
 /// <item><description>实现须容忍 Redis/存储不可用：获取失败应返回 <c>null</c>（fail-open 语义由
-/// <see cref="TokenManagerBase"/> 承接：等待超时后放行本机刷新），<b>不得抛出异常</b>阻断令牌获取主路径。</description></item>
+/// <see cref="TokenManagerBase"/> 承接：等待超时后放行本机刷新），不得抛出异常阻断令牌获取主路径。</description></item>
 /// </list></para>
 /// </remarks>
 public interface ITokenRefreshLease

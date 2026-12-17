@@ -18,35 +18,18 @@ using System.Diagnostics.CodeAnalysis;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 默认的敏感数据掩码器实现，提供高效的字符串掩码和对象敏感字段掩码功能。
+/// 提供基于反射的敏感数据掩码（非 AOT 场景）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 该类实现了 <see cref="ISensitiveDataMasker"/> 接口，支持多种掩码模式：
-/// 完全隐藏、部分掩码和仅显示类型信息。
-/// </para>
-/// <para>
-/// 对于对象掩码，该类使用反射遍历对象属性，并识别标记有 <c>SensitiveDataAttribute</c> 的属性进行掩码处理。
-/// 实现了属性信息缓存机制（使用 <see cref="ConcurrentDictionary{TKey,TValue}"/>）以提高性能，
-/// 避免重复反射开销。同时支持递归处理嵌套对象，并具备循环引用检测和深度限制保护。
-/// </para>
-/// <para>
-/// 该类是线程安全的，可以在多线程环境中安全使用。
-/// </para>
+/// 字符串掩码支持完全隐藏、部分掩码、仅类型信息三种模式；对象掩码按 SensitiveData 特性反射识别字符串属性并递归处理嵌套对象。
+/// 具备引用相等性循环检测与 5 层深度上限，属性元数据按类型缓存；实例线程安全。
+/// Native AOT 下属性与特性元数据可能被裁剪导致漏脱敏，AOT 场景应使用 <see cref="AotSafeSensitiveDataMasker"/>。
 /// </remarks>
 /// <example>
-/// 使用示例：
 /// <code>
 /// var masker = new DefaultSensitiveDataMasker();
-/// 
-/// // 字符串掩码
-/// var masked = masker.Mask("1234567890", SensitiveDataMaskMode.Mask, 2, 2);
-/// // 输出: "12***90"
-/// 
-/// // 对象掩码（属性标记了 [SensitiveData] 的会被自动掩码）
-/// var user = new { Username = "john", Password = "secret123" };
-/// var maskedObj = masker.MaskObject(user);
-/// // 输出: JSON 格式，其中标记为敏感的字段会被掩码处理
+/// var masked = masker.Mask("1234567890", SensitiveDataMaskMode.Mask, 2, 2); // "12***90"
+/// var maskedObj = masker.MaskObject(new { Username = "john", Password = "secret123" });
 /// </code>
 /// </example>
 [Obsolete("AOT 下不安全，请使用 AotSafeSensitiveDataMasker。详见 https://learn.microsoft.com/dotnet/core/deploying/native-aot")]
@@ -108,18 +91,7 @@ public class DefaultSensitiveDataMasker : ISensitiveDataMasker
     /// <param name="type">要获取属性信息的类型。</param>
     /// <returns>该类型的属性掩码信息数组。</returns>
     /// <remarks>
-    /// <para>
-    /// 该方法使用 <c>ConcurrentDictionary.GetOrAdd</c> 实现线程安全的缓存。
-    /// 首次访问某个类型时会进行反射分析，后续访问将直接从缓存中获取，避免重复反射开销。
-    /// </para>
-    /// <para>
-    /// 对于每个属性，会检测：
-    /// <list type="bullet">
-    /// <item><description>是否标记了 SensitiveDataAttribute 特性</description></item>
-    /// <item><description>是否为字符串类型（只有字符串类型可以标记为敏感）</description></item>
-    /// <item><description>是否为复杂类型（需要递归处理）</description></item>
-    /// </list>
-    /// </para>
+    /// 首次访问某类型时反射分析并缓存，后续直接命中缓存。
     /// </remarks>
     private static PropertyMaskInfo[] GetOrCreatePropertyInfos(Type type)
     => s_propertyCache.GetOrAdd(type, BuildPropertyInfos);
@@ -176,16 +148,7 @@ public class DefaultSensitiveDataMasker : ISensitiveDataMasker
     /// <param name="suffixLength">在掩码模式下，保留的后缀字符数量。默认为 2。</param>
     /// <returns>经过掩码处理后的字符串。如果输入为 null 或空字符串，则返回掩码常量。</returns>
     /// <remarks>
-    /// <para>
-    /// 当 <paramref name="mode"/> 为 <see cref="SensitiveDataMaskMode.Hide"/> 时，返回固定的掩码字符串。
-    /// </para>
-    /// <para>
-    /// 当 <paramref name="mode"/> 为 <see cref="SensitiveDataMaskMode.Mask"/> 时，保留指定长度的前缀和后缀，
-    /// 中间部分替换为掩码字符串。如果字符串长度不足以保留前缀和后缀，则返回完整掩码。
-    /// </para>
-    /// <para>
-    /// 当 <paramref name="mode"/> 为 <see cref="SensitiveDataMaskMode.TypeOnly"/> 时，返回包含类型和长度信息的字符串。
-    /// </para>
+    /// Hide 返回固定掩码，Mask 保留指定长度的前后缀（长度不足时返回完整掩码），TypeOnly 返回类型与长度信息。
     /// </remarks>
     public string Mask(string value, SensitiveDataMaskMode mode = SensitiveDataMaskMode.Mask, int prefixLength = 2, int suffixLength = 2)
     {
@@ -219,13 +182,8 @@ public class DefaultSensitiveDataMasker : ISensitiveDataMasker
     /// <param name="obj">需要进行掩码处理的对象实例。</param>
     /// <returns>经过掩码处理后的对象 JSON 字符串表示。</returns>
     /// <remarks>
-    /// 该方法会递归遍历对象的所有公共属性，对标记有 <c>SensitiveDataAttribute</c> 的字符串属性进行掩码处理。
-    /// 使用引用相等性检测来避免循环引用问题，并限制最大递归深度以防止栈溢出。
-    /// <para>
-    /// <b>Native AOT 注意</b>：此方法使用反射遍历对象属性和特性，在 Native AOT 裁剪后
-    /// 属性/特性元数据可能被裁剪导致漏脱敏。AOT 场景下请使用编译期安全的
-    /// <see cref="AotSafeSensitiveDataMasker"/>（基于编译期字典，类型安全）。
-    /// </para>
+    /// 仅对标记 SensitiveData 的字符串属性掩码，其余属性原样输出；循环引用与超过最大深度的节点输出固定占位标记。
+    /// Native AOT 下属性与特性元数据可能被裁剪导致漏脱敏，请改用 <see cref="AotSafeSensitiveDataMasker"/>。
     /// </remarks>
 #if NET6_0_OR_GREATER
     [RequiresUnreferencedCode("脱敏使用反射遍历对象属性和特性，Native AOT 下属性/特性可能被裁剪导致漏脱敏。请改用编译期安全的 ISensitiveDataMasker 实现。")]
@@ -257,14 +215,7 @@ public class DefaultSensitiveDataMasker : ISensitiveDataMasker
     /// <param name="visited">已访问对象集合，用于检测循环引用。</param>
     /// <returns>掩码处理后的对象 JSON 字符串表示。</returns>
     /// <remarks>
-    /// 该方法处理以下情况：
-    /// <list type="bullet">
-    /// <item><description>null 对象：返回 "null" 字符串</description></item>
-    /// <item><description>超过最大深度：返回 "[深度超限]" 标记</description></item>
-    /// <item><description>基本类型：直接转换为字符串</description></item>
-    /// <item><description>循环引用：返回 "[循环引用]" 标记</description></item>
-    /// <item><description>复杂对象：递归处理所有公共属性</description></item>
-    /// </list>
+    /// null 输出 null 字面量，超过深度上限与循环引用分别输出固定占位标记，简单类型直接转字符串。
     /// </remarks>
     private string MaskObjectInternal(object obj, int depth, HashSet<object> visited)
     {

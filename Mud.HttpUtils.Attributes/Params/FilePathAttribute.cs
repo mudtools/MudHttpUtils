@@ -9,36 +9,18 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记参数或属性作为文件路径。
+/// 标注参数或属性为文件路径。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于参数或属性上，指示该字段表示文件路径。在发送请求时会读取文件内容并作为请求体或表单数据发送。
-/// 支持自定义缓冲区大小以优化大文件读取性能。
-/// </para>
-/// <para>
-/// 当用于下载场景（方法返回类型为 void 且存在 [FilePath] 参数时），可控制是否覆盖已存在文件，
-/// 以及通过方法签名中的 <see cref="IProgress{T}"/> 参数接收下载进度回调。
-/// </para>
+/// 上传场景读取文件内容作为请求体或表单数据；下载场景（方法返回 void 且存在本特性参数）写入该路径。
+/// 下载可用 <see cref="Overwrite"/> 控制覆盖，并通过签名中的 <see cref="IProgress{T}"/> 参数接收进度。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 上传文件
 /// [Post("/api/upload")]
-/// Task&lt;UploadResult&gt; UploadFileAsync([FilePath] string filePath);
+/// Task&lt;UploadResult&gt; UploadAsync([FilePath] string filePath);
 ///
-/// // 自定义缓冲区大小（128KB）
-/// [Post("/api/upload-large")]
-/// Task&lt;UploadResult&gt; UploadLargeFileAsync([FilePath(BufferSize = 131072)] string filePath);
-///
-/// // 下载文件，不覆盖已存在文件
 /// [Get("/api/files/{id}")]
 /// Task DownloadAsync(int id, [FilePath(Overwrite = false)] string savePath);
-///
-/// // 下载文件，带进度报告
-/// [Get("/api/files/{id}")]
-/// Task DownloadWithProgressAsync(int id, [FilePath] string savePath, IProgress&lt;long&gt; progress);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false)]
 public sealed class FilePathAttribute : Attribute

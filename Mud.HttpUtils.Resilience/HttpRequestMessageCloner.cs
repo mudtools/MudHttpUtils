@@ -84,9 +84,11 @@ internal static class HttpRequestMessageCloner
     }
 
     /// <summary>
-    /// M5-HC-05 (1)：重试不可行性预判（声明超限 / 不可重放且无长度）。
-    /// 命中时调用方应走 ExecuteWithoutRetryAsync（保留超时/熔断）。
+    /// 判断请求内容是否不可重试。
     /// </summary>
+    /// <remarks>
+    /// 声明长度超限，或无长度且非内存型可重放内容时返回 true；调用方应跳过重试（保留超时与熔断）。
+    /// </remarks>
     internal static bool ShouldSkipRetryForContent(HttpRequestMessage request, long maxCloneContentSize, out string reason)
     {
         var content = request.Content;
@@ -110,10 +112,8 @@ internal static class HttpRequestMessageCloner
             return true;
         }
 
-        // 无声明长度 + 非内存型白名单内容 → 同样不可重放。
-        // 原预判仅覆盖显式实现 IRequestContentReplayHint 的内容，普通 StreamContent /
-        // 未知自定义 HttpContent 被漏判：克隆阶段读取会耗尽一次性源流，重试时静默发送空体。
-        // 采用"类型白名单"（零消耗，不探测流），与 的重定向可重放口径一致。
+        // 无声明长度 + 非内存型白名单内容 → 同样不可重放：克隆阶段读取会耗尽一次性源流，
+        // 重试时静默发送空体。采用类型白名单（零消耗，不探测流）。
         if (!declared.HasValue && !IsKnownReplayableContent(content))
         {
             reason = "undeclared-non-replayable-content";
@@ -125,7 +125,7 @@ internal static class HttpRequestMessageCloner
     }
 
     /// <summary>
-    /// 可安全重放的内容白名单 —— 与 <c>EnhancedHttpClient.IsReplayableRequestContent</c>（M6-HC-05）同口径。
+    /// 判断内容是否可安全重放（内存型白名单）。
     /// </summary>
     /// <remarks>
     /// <see cref="StringContent"/> 与 <see cref="FormUrlEncodedContent"/> 均派生自 <see cref="ByteArrayContent"/>，

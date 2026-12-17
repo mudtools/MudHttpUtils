@@ -14,11 +14,11 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// <para>
 /// 选择"剩余秒数"而非"绝对过期戳"：绝对戳在持久层滞留后会被误判为有效（时钟回拨/长期留存），
-/// 而相对秒数由写入方按当前时钟推导，与 <see cref="TokenStoreValue.ExpiresInSeconds"/> 语义一致。
+/// 而相对秒数由写入方按当前时钟推导，与缓存值对象的 <c>ExpiresInSeconds</c> 字段语义一致。
 /// </para>
 /// <para>
 /// 读取面扩展：<see cref="Decode"/> 识别 <see cref="VersionedTokenStoreCodec.VersionPrefix"/>
-/// 前缀（v2 信封）——即读取方升级本库即可读 v2 值，<b>无需</b>改配置；<see cref="Encode"/> 输出形态不变
+/// 前缀（v2 信封）——即读取方升级本库即可读 v2 值，无需改配置；<see cref="Encode"/> 输出形态不变
 /// （写入侧是否改 v2 由显式开关决定）。
 /// </para>
 /// </remarks>

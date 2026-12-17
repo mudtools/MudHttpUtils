@@ -34,93 +34,42 @@ public enum SensitiveDataMaskMode
 }
 
 /// <summary>
-/// 敏感数据掩码器接口，用于在日志记录和监控中保护敏感信息。
-/// 实现此接口的类可以对字符串值或对象中的敏感字段进行掩码处理，
-/// 防止敏感数据（如密码、令牌、信用卡号等）泄露到日志文件中。
+/// 在日志与监控输出中掩码敏感数据。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 该接口通常与日志系统集成，在记录 HTTP 请求/响应、认证信息等场景中使用。
-/// 可以通过 <c>SensitiveDataAttribute</c>（定义于 Attributes 程序集）特性标记需要掩码的字段或属性。
-/// </para>
-/// <para>
-/// 实现者应该考虑性能影响，因为掩码操作可能在高频日志记录中被调用。
-/// </para>
+/// 可配合 SensitiveDataAttribute（Attributes 程序集）标记需掩码的字段或属性。
+/// 掩码可能在高频日志路径被调用，实现须关注开销。
 /// </remarks>
 /// <example>
-/// 使用示例：
 /// <code>
-/// public class MySensitiveDataMasker : ISensitiveDataMasker
-/// {
-///     public string Mask(string value, SensitiveDataMaskMode mode = SensitiveDataMaskMode.Mask, int prefixLength = 2, int suffixLength = 2)
-///     {
-///         if (string.IsNullOrEmpty(value)) return value;
-///         
-///         return mode switch
-///         {
-///             SensitiveDataMaskMode.Hide => "***",
-///             SensitiveDataMaskMode.Mask => value.Length > prefixLength + suffixLength 
-///                 ? value.Substring(0, prefixLength) + new string('*', value.Length - prefixLength - suffixLength) + value.Substring(value.Length - suffixLength)
-///                 : new string('*', value.Length),
-///             SensitiveDataMaskMode.TypeOnly => $"[String: {value.Length} chars]",
-///             _ => value
-///         };
-///     }
-///     
-///     public string MaskObject(object obj)
-///     {
-///         // 实现对象掩码逻辑...
-///     }
-/// }
+/// var masker = serviceProvider.GetRequiredService&lt;ISensitiveDataMasker&gt;();
+/// var masked = masker.Mask("13800001234", SensitiveDataMaskMode.Mask);
+/// var json = masker.MaskObject(order);
 /// </code>
 /// </example>
 public interface ISensitiveDataMasker
 {
     /// <summary>
-    /// 对字符串值进行敏感数据掩码处理。
+    /// 掩码字符串值。
     /// </summary>
-    /// <param name="value">需要进行掩码处理的原始字符串值。</param>
-    /// <param name="mode">掩码模式，控制如何显示掩码后的数据。默认为 <see cref="SensitiveDataMaskMode.Mask"/>。</param>
-    /// <param name="prefixLength">在掩码模式下，保留的前缀字符数量。默认为 2。</param>
-    /// <param name="suffixLength">在掩码模式下，保留的后缀字符数量。默认为 2。</param>
-    /// <returns>经过掩码处理后的字符串。如果输入为 null 或空字符串，则返回原值。</returns>
-    /// <remarks>
-    /// <para>
-    /// 当 <paramref name="mode"/> 为 <see cref="SensitiveDataMaskMode.Hide"/> 时，
-    /// <paramref name="prefixLength"/> 和 <paramref name="suffixLength"/> 参数将被忽略。
-    /// </para>
-    /// <para>
-    /// 当 <paramref name="mode"/> 为 <see cref="SensitiveDataMaskMode.TypeOnly"/> 时，
-    /// 所有参数都将被忽略，只返回类型信息。
-    /// </para>
-    /// </remarks>
+    /// <param name="value">原始字符串。</param>
+    /// <param name="mode">掩码模式，默认 <see cref="SensitiveDataMaskMode.Mask"/>。</param>
+    /// <param name="prefixLength">掩码模式下保留的前缀字符数。</param>
+    /// <param name="suffixLength">掩码模式下保留的后缀字符数。</param>
+    /// <returns>掩码后的字符串；输入为 null 或空时原样返回。</returns>
+    /// <remarks>Hide 模式忽略前缀与后缀参数；TypeOnly 模式只返回类型信息。</remarks>
     string Mask(string value, SensitiveDataMaskMode mode = SensitiveDataMaskMode.Mask, int prefixLength = 2, int suffixLength = 2);
 
     /// <summary>
-    /// 对对象进行敏感数据掩码处理，通常用于序列化前的对象处理。
+    /// 掩码对象中标记为敏感的字段。
     /// </summary>
-    /// <param name="obj">需要进行掩码处理的对象实例。</param>
-    /// <returns>经过掩码处理后的对象表示形式（通常为 JSON 字符串或其他序列化格式）。</returns>
+    /// <param name="obj">目标对象实例。</param>
+    /// <returns>掩码后的对象表示，通常为序列化文本。</returns>
     /// <remarks>
-    /// <para>
-    /// 此方法会递归检查对象的所有属性，并对标记为敏感数据的属性进行掩码处理。
-    /// 通常与反射和序列化机制配合使用。
-    /// </para>
-    /// <para>
-    /// 对于复杂对象，实现者应该注意循环引用和性能问题。
-    /// 建议在实现中使用缓存机制来提高重复对象的处理效率。
-    /// </para>
-    /// <para>
-    /// <b>Native AOT 契约</b>：本接口<b>不</b>对此方法标注
-    /// <c>[RequiresUnreferencedCode]</c> / <c>[RequiresDynamicCode]</c>。
-    /// 原因是 .NET 的 AOT 分析器要求接口与其所有实现标注<b>完全一致</b>（双向），
-    /// 若在接口上标注，则连 AOT 安全的 <c>AotSafeSensitiveDataMasker</c> 也会被迫带上标注，
-    /// 从而让调用方在 AOT 安全路径上收到误导性告警。
-    /// 因此，非 AOT 安全的实现（如基于反射的 <c>DefaultSensitiveDataMasker</c>）自行在其实现上标注，
-    /// 并在实现处压制 IL2046/IL3051 的"标注不匹配"告警。
-    /// <b>AOT 场景请通过 <c>AddSensitiveDataMasker()</c> 注入 <c>AotSafeSensitiveDataMasker</c> 并预先注册脱敏规则。</b>
-    /// </para>
+    /// 通常经反射与序列化实现，须注意循环引用与重复处理的开销。
+    /// 本接口不标注 AOT 特性：接口标注会连累 AOT 安全的实现，非 AOT 安全的实现须自行标注并压制标注不匹配告警。
+    /// AOT 场景请注入 AotSafeSensitiveDataMasker 并预先注册脱敏规则。
     /// </remarks>
-    /// <exception cref="ArgumentNullException">当 <paramref name="obj"/> 为 null 时可能抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="obj"/> 为 null 时可能抛出。</exception>
     string MaskObject(object obj);
 }

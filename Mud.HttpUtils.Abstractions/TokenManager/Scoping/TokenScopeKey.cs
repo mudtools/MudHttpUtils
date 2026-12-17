@@ -8,30 +8,10 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// F-2（TK-1）令牌归属键的公开契约：<b>tokenType + appKey + scopeKey</b> 三段式归属模型，
-/// 把下游自拼 <c>{tokenType}:{appKey}:{scopeKey}</c> 的需求收敛为一等类型。
+/// 表示令牌归属键，由令牌类型、应用键与归属键三段组成。
 /// </summary>
 /// <remarks>
-/// <para><b>段语义</b>：<c>tokenType</c> = 令牌类型标识（与 <c>IMudAppContext.GetTokenManager(tokenType)</c>
-/// 注册键同口径）；<c>appKey</c> = 应用归属；<c>scopeKey</c> = <b>归属键</b>（如企业微信
-/// <c>authCorpId</c>，「一企一份」的路由键）——<b>不是 OAuth scope</b>。</para>
-/// <para><b>双形态</b>：
-/// <list type="number">
-/// <item><description><b>定位符形态</b>（驱动缓存互通）：作为
-/// <see cref="TokenManagerBase.GetOrRefreshTokenAsync(TokenScopeKey, CancellationToken)"/> /
-/// <see cref="TokenManagerBase.InvalidateTokenAsync(TokenScopeKey, CancellationToken)"/> 的入参时，
-/// 按段映射到既有 <c>string[] scopes</c> 路径——<c>ForScope(t, a, s)</c> → <c>scopes = [s]</c>、
-/// <c>ForApp(t, a)</c> / <c>ForShared(t)</c> → <c>scopes = null</c>（"default"）。
-/// <c>tokenType</c> / <c>appKey</c> 段<b>只做一致性校验</b>（与管理器声明的令牌类型 / 上下文 AppKey
-/// 不符即抛 <see cref="ArgumentException"/>），<b>绝不参与缓存键</b>——与
-/// <c>ScopeKeyBuilder</c> 旧路径单缓存互通（同一归属键 ⇒ 同一缓存条目）。</description></item>
-/// <item><description><b>编码键形态</b>（替换下游自拼键）：<see cref="ToCompositeKey"/> /
-/// <see cref="ToString"/> 输出长度前缀三段式文本（编码委托既有 internal <c>CompositeKey</c>，保持内部实现），
-/// 仅供下游当字典键 / 分布式键用，<b>不进</b> <see cref="TokenManagerBase"/> 缓存键。</description></item>
-/// </list></para>
-/// <para>三种归属形态经命名工厂构造：<see cref="ForShared"/>（全租户共享）、<see cref="ForApp"/>（每应用一份）、
-/// <see cref="ForScope"/>（按归属键细分，如一企一份）。工厂为唯一构造入口，保证段取值合法；
-/// <c>default(TokenScopeKey)</c> 为未构造形态，仅作字段默认值，不应参与比较或编码。</para>
+/// 请经命名工厂构造；作为管理器入参时仅 tokenType 与 appKey 参与一致性校验，不参与缓存键。default 值为未构造形态，不应参与比较或编码。
 /// </remarks>
 public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
 {
@@ -53,7 +33,7 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
     public string? AppKey => _appKey;
 
     /// <summary>
-    /// 归属键（如企业微信 <c>authCorpId</c>）——<b>不是 OAuth scope</b>；
+    /// 归属键（如企业微信 <c>authCorpId</c>）——不是 OAuth scope；
     /// 仅 <see cref="ForScope"/> 形态非 null。
     /// </summary>
     public string? ScopeKey => _scopeKey;
@@ -79,7 +59,7 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
     /// <param name="tokenType">令牌类型标识（不可为 null / 空串）。</param>
     /// <param name="appKey">应用归属键（不可为 null / 空串）。</param>
     /// <param name="scopeKey">
-    /// 归属键（如企业微信 <c>authCorpId</c>）——<b>不是 OAuth scope</b>（不可为 null / 空串）。
+    /// 归属键（如企业微信 <c>authCorpId</c>）——不是 OAuth scope（不可为 null / 空串）。
     /// </param>
     /// <exception cref="ArgumentNullException">段为 null。</exception>
     /// <exception cref="ArgumentException">段为空串。</exception>
@@ -108,7 +88,7 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
     /// <summary>
     /// 编码键形态：输出长度前缀三段式文本（<c>{len}:{tokenType}{len}:{appKey}{len}:{scopeKey}</c>，
     /// 编码委托 internal <c>CompositeKey</c>，对任一分段内容天然单射）。
-    /// 仅供下游当字典键 / 分布式键用，<b>不进</b> <see cref="TokenManagerBase"/> 缓存键。
+    /// 仅供下游当字典键 / 分布式键用，不进 <see cref="TokenManagerBase"/> 缓存键。
     /// </summary>
     /// <returns>长度前缀编码后的三段式归属键文本。</returns>
     public string ToCompositeKey()
@@ -124,19 +104,15 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
     }
 
     /// <summary>
-    /// 分隔符编码键形态 —— 纯拼接的 <c>{tokenType}{sep}{appKey}{sep}{scopeKey}</c> 三段式文本
-    /// （缺段省略：<see cref="ForShared"/> 单段、<see cref="ForApp"/> 两段、<see cref="ForScope"/> 三段）。
+    /// 以分隔符拼接三段生成可读归属键，缺段自动省略。
     /// </summary>
     /// <remarks>
-    /// <para><b>双形态适用矩阵</b>：
-    /// <see cref="ToCompositeKey"/>（长度前缀，对任一分段内容单射、免分隔符约束，适合进程内字典键）；
-    /// 本形态（人类可读、SCAN 友好、可经 <see cref="TryParseDelimited"/> 反解，适合 Redis/分布式键）
-    /// —— <b>代价是段内容不得包含分隔符</b>，违例 fail-fast 抛异常。</para>
+    /// 适合分布式存储键；段内容含分隔符时不可逆，故直接抛异常。进程内字典键请用 <see cref="ToCompositeKey"/>。
     /// </remarks>
-    /// <param name="separator">段分隔符（默认 <c>:</c>，与两下游存量 <c>{a}:{b}</c> 布局同构）。</param>
+    /// <param name="separator">段分隔符，默认冒号。</param>
     /// <returns>分隔符编码后的归属键文本。</returns>
     /// <exception cref="ArgumentException">分隔符为空字符。</exception>
-    /// <exception cref="InvalidOperationException">任一非空段包含分隔符（编码不可逆，fail-fast）。</exception>
+    /// <exception cref="InvalidOperationException">任一非空段包含分隔符。</exception>
     public string ToDelimitedKey(char separator = ':')
     {
         if (separator == '\0')

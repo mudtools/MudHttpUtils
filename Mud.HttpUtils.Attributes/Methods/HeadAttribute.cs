@@ -8,19 +8,14 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记方法为 HTTP HEAD 请求。
+/// 标注方法为 HTTP HEAD 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 HEAD 请求的 API 方法。HEAD 请求与 GET 类似，但服务器只返回响应头，不返回响应体。
-/// 通常用于检查资源是否存在或获取元数据。
-/// </para>
+/// 与 GET 相同但只返回响应头，常用于探测资源存在性或取元数据。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Head("/api/users/{id}")]
 /// Task CheckUserExistsAsync(int id);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class HeadAttribute : HttpMethodAttribute

@@ -7,18 +7,10 @@ using System.Collections.Generic;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// <see cref="IUrlValidator"/> 的默认实现，承载 <see cref="UrlValidator"/> 静态类的现有逻辑。
-/// </summary>
+/// <summary>提供 <see cref="IUrlValidator"/> 的默认实现。</summary>
 /// <remarks>
-/// <para>
-/// 本类把全部成员委托给 <see cref="UrlValidator"/> 静态实现 —— 它是"默认策略的适配器"，
-/// 不持有任何自己的状态。容器注册本类后，主链路会经
-/// <see cref="EnhancedHttpClientOptions.UrlValidator"/> 调用它，效果与直连静态门面逐位一致。
-/// </para>
-/// <para>
-/// 后续迭代可将 DNS 缓存、双桶、stripe 锁整体搬移到本类，逐步消除静态状态。
-/// </para>
+/// 全部成员委托给 <see cref="UrlValidator"/> 静态实现，本类自身不持有状态；
+/// 行为与直接调用静态门面一致。无状态，可单例注册。
 /// </remarks>
 internal sealed class DefaultUrlValidator : IUrlValidator
 {

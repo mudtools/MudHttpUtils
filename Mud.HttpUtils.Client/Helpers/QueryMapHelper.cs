@@ -29,7 +29,7 @@ public static class QueryMapHelper
     /// 递归解释查询参数对象，将其属性展平为键值对，并添加到 QueryParameterBuilder 中。支持基本类型、字符串、枚举、日期时间、GUID，以及实现了 IQueryParameter 接口的对象。对于复杂对象，会继续递归展平其属性。可以选择是否包含 null 值，是否使用 JSON 序列化，以及是否对键和值进行 URL 编码。
     /// </summary>
     /// <remarks>
-    /// <paramref name="urlEncode"/> 为 false 时会将结果写入 <paramref name="rawPairs"/>，此时 <b>键与值均不做 URL 编码</b>，
+    /// <paramref name="urlEncode"/> 为 false 时会将结果写入 <paramref name="rawPairs"/>，此时 键与值均不做 URL 编码，
     /// 由调用方负责最终的编码/拼接；该模式适用于需要传入已编码或含特殊分隔符的原始查询串的场景。
     /// </remarks>
 #if NET6_0_OR_GREATER

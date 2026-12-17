@@ -11,56 +11,37 @@ using System.Diagnostics;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 按 appKey 缓存、带<b>容量上限 + 最旧淘汰 + 显式失效</b>的进程内缓存（AM2-18 / AM2-19 / AM2-21 共用组件）。
+/// 带容量上限与最旧淘汰的进程内缓存。
 /// </summary>
-/// <typeparam name="TValue">缓存值类型（引用类型；<c>null</c> 表示"已查询但无值"，同样会被缓存）。</typeparam>
 /// <remarks>
-/// <para>
-/// <b>为什么抽成组件</b>：per-app 缓存此前各自实现"计数 + 上限 + 溢出处理"，语义互不一致：
-/// 策略解析器溢出时<b>每请求新建</b>（熔断状态归零），per-app HttpClient 则<b>完全无界</b>。
-/// 把不变量收敛到一处，便于统一治理。
-/// </para>
-/// <para>
-/// <b>接入现状（CR-01/E-4 契约纠偏）</b>：当前<b>仅</b> <c>AppResiliencePolicyResolver</c> 使用本组件；
-/// per-app HttpClient 缓存、懒加载声明等其余缓存的接入见 CR-14，接入前不要认为"三处已统一"。
-/// </para>
-/// <para>
-/// <b>计数不变量</b>（X7 教训）：<c>Add 成功 ⇒ +1</c>、<c>移除成功 ⇒ -1</c>、<c>InvalidateAll ⇒ 置 0</c>。
-/// 只增不减的计数器会让缓存永久落入"不缓存"分支，比没有上限更糟。
-/// 并发窗口内允许 ±N 漂移（仅用于容量判断，不影响正确性）。
-/// </para>
-/// <para>
-/// <b>淘汰策略</b>：容量达上限时按"最近访问时间"淘汰最旧的 25%（至少 1 个）。
-/// 相比"溢出即不缓存"，近期活跃应用的熔断器/连接状态得以延续。
-/// </para>
-/// <para>
-/// <b>实现约束</b>：<c>Abstractions</c> 含 <c>netstandard2.0</c> ⇒ 不用 <c>Environment.TickCount64</c>
-/// （不存在于该 TFM），改用 <see cref="Stopwatch.GetTimestamp"/>（单调、可用性无 TFM 分叉）。
-/// </para>
+/// 线程安全。容量达上限时按最近访问时间淘汰约 25%（至少 1 个）；工厂返回 <c>null</c> 同样被缓存。
+/// 容量语义与取舍见 ADR-004。
 /// </remarks>
 internal sealed class BoundedAppCache<TValue>
     where TValue : class
 {
     /// <summary>
-    /// 缓存条目。<see cref="Lazy{T}"/> 用 <see cref="LazyThreadSafetyMode.ExecutionAndPublication"/>：
-    /// 并发首访同一键时<b>工厂恰好执行一次</b>（否则每个线程各建一个实例，多余实例立即被丢弃 ——
-    /// 对持有熔断器/连接的解析器而言是纯浪费）。
+    /// 缓存条目：值惰性创建，并记录最近访问时间用于淘汰。
     /// </summary>
     private sealed class Entry(Lazy<TValue?> value)
     {
+        // ExecutionAndPublication：并发首访同一键时工厂只执行一次，避免多余实例被立即丢弃。
         public Lazy<TValue?> LazyValue { get; } = value;
 
+        // 不用 Environment.TickCount64：netstandard2.0 无此 API。
         public long LastAccessTicks = Stopwatch.GetTimestamp();
     }
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Func<string, TValue?> _factory;
     private readonly int _capacity;
+
+    // 计数不变量：新增成功 +1、移除成功 -1、清空置 0。并发窗口允许 ±N 漂移，仅用于容量判断。
     private int _count;
 
     /// <summary>创建缓存。</summary>
     /// <param name="capacity">容量上限（&gt; 0）。</param>
-    /// <param name="factory">未命中时的取值委托；<b>构造期缓存一次</b>，热路径零闭包分配。</param>
+    /// <param name="factory">未命中时的取值委托；构造期缓存一次，热路径零闭包分配。</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> 不大于 0。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> 为 <c>null</c>。</exception>
     public BoundedAppCache(int capacity, Func<string, TValue?> factory)
@@ -79,10 +60,10 @@ internal sealed class BoundedAppCache<TValue>
     public int Capacity => _capacity;
 
     /// <summary>
-    /// 取缓存值；未命中时调用工厂并<b>写入缓存</b>（必要时先淘汰最旧项）。
+    /// 取缓存值；未命中时调用工厂并写入缓存（必要时先淘汰最旧项）。
     /// </summary>
-    /// <param name="key">键。</param>
-    /// <returns>缓存值（工厂返回 <c>null</c> 时同样缓存该"无值"结论，避免重复调用工厂）。</returns>
+    /// <param name="key">缓存键。</param>
+    /// <returns>缓存值；工厂返回 <c>null</c> 时同样缓存该结论。</returns>
     public TValue? GetOrCreate(string key)
     {
         if (_entries.TryGetValue(key, out var hit))

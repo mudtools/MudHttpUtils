@@ -242,7 +242,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
 
     /// <summary>
     /// 从已缓存的特性列表中查找HTTP方法特性（含自定义特性 fallback）。
-    /// v3.3 Phase 5 T5.2：当已知特性名匹配失败时，检查是否有特性继承自 HttpMethodAttribute。
+    /// 当已知特性名匹配失败时，检查是否有特性继承自 HttpMethodAttribute。
     /// </summary>
     /// <param name="attributes">方法特性列表。</param>
     /// <param name="compilation">编译上下文（用于解析 HttpMethodAttribute 类型）。</param>
@@ -1128,7 +1128,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 读取 <c>[SerializationMethod]</c> 的枚举名（<c>Json</c> / <c>Xml</c> / <c>FormUrlEncoded</c>）。
     /// </summary>
     /// <remarks>
-    /// <b>重要 [选项 1]</b>：Roslyn 的 <c>TypedConstant.Value</c> 对枚举参数返回的是<b>底层整数值</b>，
+    /// 重要 [选项 1]：Roslyn 的 <c>TypedConstant.Value</c> 对枚举参数返回的是底层整数值，
     /// 直接 <c>ToString()</c> 会得到 "0"/"1"/"2"。历史实现正是如此，导致生成器与 AOT007 中所有
     /// <c>== "Xml"</c> / <c>== "FormUrlEncoded"</c> 比较全部失效（[SerializationMethod(Xml)] 声明的
     /// 方法被当作 JSON 处理，AOT007 也不会触发）。
@@ -1337,7 +1337,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     }
 
     /// <summary>
-    /// 从已缓存的特性列表中分析方法级别 Token 特性的 TokenManagerKey、RequiresUserId 与 Disabled（）
+    /// 从已缓存的特性列表读取方法级令牌特性扩展项。
     /// </summary>
     private static (string? tokenManagerKey, bool? requiresUserId, string? injectionMode, string? scheme, string? tokenName, bool? disabled) AnalyzeMethodTokenExtended(ImmutableArray<AttributeData> attributes)
     {
@@ -1410,7 +1410,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     }
 
     /// <summary>
-    /// 判定 <c>[Token]</c> 是否<b>显式</b>传入了位置构造参数（即显式 TokenType）。
+    /// 判定 <c>[Token]</c> 是否显式传入了位置构造参数（即显式 TokenType）。
     /// </summary>
     /// <remarks>
     /// 不能用 <c>AttributeData.ConstructorArguments.Length</c> 判定：主构造参数带默认值

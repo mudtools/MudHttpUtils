@@ -11,27 +11,10 @@ using System.Reflection;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// <see cref="IUrlParameterFormatter"/> 的默认实现。
-/// </summary>
+/// <summary>提供默认的查询参数格式化。</summary>
 /// <remarks>
-/// <para>
-/// 支持枚举的 <c>[EnumMember]</c> 特性值映射和 <c>IFormattable</c> 的格式化字符串。
-/// </para>
-/// <para>
-/// <b>Native AOT 注意</b>：<see cref="Format"/> 方法使用运行时反射（<c>type.IsEnum</c> / <c>GetField</c> / <c>GetCustomAttribute</c>），
-/// 在 <c>PublishAot</c> 下触发 IL207x 告警。已标注 <c>[RequiresUnreferencedCode]</c> / <c>[RequiresDynamicCode]</c>
-/// 声明为非 AOT 路径。
-/// </para>
-/// <para>
-/// <b>AOT 场景推荐做法</b>：
-/// <list type="bullet">
-/// <item>实现自定义 <see cref="IUrlParameterFormatter"/>，在构造函数中预构建枚举映射字典（使用源生成器或手写映射）。</item>
-/// <item>或直接在 <c>[HttpClientApi]</c> 接口的方法参数上使用 <c>[Query(Format = "...")]</c> 特性，
-/// 源生成器将在编译期生成查询参数代码，无需运行时反射。</item>
-/// </list>
-/// 后续计划（v5+）：通过源生成器在编译期自动生成枚举/特性映射查找表，运行时 <see cref="IUrlParameterFormatter"/> 仅作非 AOT 回退。
-/// </para>
+/// 支持枚举的 EnumMember 特性取值与 IFormattable 格式串，数值与日期统一按不变区域性格式化。
+/// 依赖运行时反射，不具备 AOT 与裁剪安全性；AOT 场景请自定义实现，或在接口参数上使用查询参数格式化特性。
 /// </remarks>
 public class DefaultUrlParameterFormatter : IUrlParameterFormatter
 {
@@ -72,13 +55,8 @@ public class DefaultUrlParameterFormatter : IUrlParameterFormatter
         return value.ToString();
     }
 
-    /// <summary>
-    /// 通过反射读取参数特性上的 Format 属性（避免直接引用 Attributes 项目）。
-    /// </summary>
-    /// <remarks>
-    /// IL2075 压制说明：本方法仅由已标注 RUC/RDC 的 <see cref="Format"/> 调用，属非 AOT 路径；
-    /// <c>attr.GetType()</c> 返回的动态类型无法在编译期声明 DAM，故在此局部压制。
-    /// </remarks>
+    /// <summary>读取参数特性上的格式串。</summary>
+    /// <remarks>与 <see cref="Format"/> 同属反射路径，不具备 AOT 安全性。</remarks>
 #if NET6_0_OR_GREATER
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075",
     Justification = "仅由已标注 RUC/RDC 的 Format 调用的非 AOT 反射路径；GetType() 结果无法声明 DAM。")]

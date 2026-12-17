@@ -9,18 +9,14 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记方法为 HTTP PATCH 请求。
+/// 标注方法为 HTTP PATCH 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 PATCH 请求的 API 方法。PATCH 请求通常用于部分更新资源，可以包含请求体。
-/// </para>
+/// PATCH 用于部分更新资源，可携带请求体。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Patch("/api/users/{id}")]
 /// Task&lt;User&gt; PatchUserAsync(int id, [Body] Dictionary&lt;string, object&gt; updates);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class PatchAttribute : HttpMethodAttribute

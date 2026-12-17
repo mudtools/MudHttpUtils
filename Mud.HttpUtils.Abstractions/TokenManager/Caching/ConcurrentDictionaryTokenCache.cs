@@ -79,14 +79,11 @@ public class ConcurrentDictionaryTokenCache<T> : ITokenCache<T> where T : class
 
     /// <inheritdoc />
     /// <remarks>
-    /// ConcurrentDictionary 实现不支持过期策略和驱逐回调，此方法等同于 <see cref="Set(string, T)"/>（S1-5：带诊断）。
-    /// 传入过期策略 / 驱逐回调时，本实现仍为 no-op，但会输出一次性 Debug 诊断，
-    /// 提示调用方"以为设了滑动/绝对过期、实际静默失效"的隐患（C9）——
-    /// 需要过期与回调语义的场景请改用 <see cref="MemoryCacheTokenCache{T}"/>。
+    /// 本实现不支持过期策略与驱逐回调，行为等同 <see cref="Set(string, T)"/>；收到此类参数时仅输出一次性调试诊断，需要过期语义请改用 <c>MemoryCacheTokenCache&lt;T&gt;</c>。
     /// </remarks>
     public void Set(string key, T? value, TimeSpan? absoluteExpirationRelativeToNow, TimeSpan? slidingExpiration, Action<string>? postEvictionCallback = null)
     {
-        // S1-5（C9）：诊断静默 no-op —— 语义保持不变（仍为无过期写入），仅消除"静默失效面"。
+        // 语义仍为无过期写入，仅补一次性诊断以免调用方误以为已设过期。
         // 一次性：static 标志去重，避免热路径刷屏；Debug 通道：库内不引入日志依赖，宿主调试期可见。
         if (Volatile.Read(ref s_expirationDiagnosticEmitted) == 0
             && (absoluteExpirationRelativeToNow.HasValue || slidingExpiration.HasValue || postEvictionCallback != null)

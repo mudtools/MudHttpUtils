@@ -13,7 +13,7 @@ namespace Mud.HttpUtils.Resilience;
 /// </remarks>
 public enum ResiliencePolicyScope
 {
-    /// <summary>全进程按 (ResultType, Kind) 共享（历史语义，可回退）。</summary>
+    /// <summary>全进程按 (ResultType, Kind) 共享，跨客户端共用熔断计数。</summary>
     Global = 0,
 
     /// <summary>按 request.RequestUri.Host 隔离（+ clientName 参与）。默认。</summary>

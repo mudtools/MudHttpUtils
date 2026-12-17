@@ -10,21 +10,11 @@
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// SSRF 严格模式 + 空白名单组合的启动期提示组件（fail-closed 默认值的可观测性兜底）。
-/// </summary>
+/// <summary>启动期提示严格模式下的空白名单。</summary>
 /// <remarks>
-/// <para>
-/// 背景：严格模式（<c>AllowCustomBaseUrls=false</c>，默认）客户端在连接期以
-/// <see cref="SsrfSafeSocketsHttpHandler"/> fail-closed 运行；宿主未登记任何域名白名单时，
-/// 其全部请求将在建连前被拦下且无任何提示（纯编程式注册宿主曾实证该静默故障面）。
-/// </para>
-/// <para>
-/// 触发时机与 <see cref="AllowedDomainsReloader"/> 等同惯例：由首个客户端创建时
-/// （<see cref="HttpClientServiceCollectionExtensions.CreateEnhancedClient"/>）的强制解析驱动。
-/// 按<b>容器单例</b>保证「每宿主只提示一次」——不用进程级静态门控，避免多宿主/测试场景串味。
-/// 仅 net6+ 注册与解析（连接期 SSRF 校验本身仅 net6+ 存在）。
-/// </para>
+/// 严格模式（<see cref="MudHttpClientOptions.AllowCustomBaseUrls"/> 为 <c>false</c>，默认）下客户端在建连前 fail-closed；
+/// 未登记任何白名单域名时全部请求会被拦下，本类在首个客户端创建时记录提示。
+/// 按容器单例注册，每个宿主只提示一次；仅 net6+ 存在。
 /// </remarks>
 internal sealed class SsrfStrictModeAllowlistStartupCheck
 {

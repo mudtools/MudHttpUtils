@@ -14,26 +14,17 @@ using Mud.HttpUtils.Observability;
 namespace Mud.HttpUtils.Resilience;
 
 /// <summary>
-/// 弹性 HTTP 客户端装饰器，为 <see cref="IEnhancedHttpClient"/> 实现添加 Polly 弹性策略。
+/// 为 HTTP 客户端添加弹性策略。
 /// </summary>
 /// <remarks>
-/// 此装饰器实现了 <see cref="IEnhancedHttpClient"/> 和 <see cref="IEncryptableHttpClient"/> 接口，将所有 HTTP 请求方法
-/// （JSON、XML、下载等）通过 Polly 弹性策略包装后转发给内部客户端。
-/// <para>
-/// 同时转发 <see cref="IHttpClientIdentity"/>：装饰器不得截断客户端身份，否则执行器的缓存键
-/// 会退化为「仅应用维度」⇒ 弹性装饰下的多客户端装配重新出现跨客户端串缓存。
-/// </para>
-/// <para>
-/// 注意：<see cref="IEncryptableHttpClient.EncryptContent"/> 和 <see cref="IEncryptableHttpClient.DecryptContent"/> 方法不经过弹性策略包装，
-/// 因为加密/解密是请求前的本地数据转换操作，不涉及网络 I/O。
-/// </para>
+/// 包装所有请求方法并转发 <see cref="IHttpClientIdentity"/>，避免执行器缓存键退化导致跨客户端串缓存；
+/// 加解密方法不经策略包装（本地数据转换，无网络 I/O）。
 /// </remarks>
 public sealed class ResilientHttpClient : IEnhancedHttpClient, IEncryptableHttpClient, IHttpClientIdentity
 {
     private readonly IEnhancedHttpClient _innerClient;
     private readonly IResiliencePolicyProvider _policyProvider;
-    // M3-#21：字段收强为 ILogger<ResilientHttpClient>（构造函数仅赋值该类型或 NullLogger<ResilientHttpClient>），
-    // 消除 WithBaseAddress 中的向下强制转换 —— 未来任何改动都在编译期暴露而非运行时 InvalidCastException
+    // 字段保持强类型 ILogger<ResilientHttpClient>，避免 WithBaseAddress 中的向下强制转换。
     private readonly ILogger<ResilientHttpClient> _logger;
     private readonly ResilienceOptions? _options;
 
@@ -59,7 +50,7 @@ public sealed class ResilientHttpClient : IEnhancedHttpClient, IEncryptableHttpC
 
     /// <summary>
     /// 转发内层客户端身份（显式实现，不扩展装饰器的公共 API 面）。
-    /// 内层未实现 <see cref="IHttpClientIdentity"/> 时为 <c>null</c> ⇒ 缓存键退化为历史格式。
+    /// 内层未实现 <see cref="IHttpClientIdentity"/> 时为 <c>null</c>，缓存键退化为仅按应用与主机区分。
     /// </summary>
     string? IHttpClientIdentity.ClientName => (_innerClient as IHttpClientIdentity)?.ClientName;
 
@@ -268,12 +259,12 @@ public sealed class ResilientHttpClient : IEnhancedHttpClient, IEncryptableHttpC
     }
 
     /// <summary>
-    /// 便捷方法执行路径（闭包内每次重建请求，首次即真实请求 —— M2-#19/语义天然成立）。
+    /// 便捷方法执行路径（闭包内每次重建请求，首次即真实请求）。
     /// </summary>
     /// <remarks>
-    /// M2-#12：便捷方法路径同样执行非幂等防护（<paramref name="retryAllowed"/> 由调用方按 HTTP 方法经
-    /// <see cref="RetryGuard.IsRetryAllowedForMethod(string, ResilienceOptions?)"/> 判定），非幂等方法退化为超时+熔断。
-    /// M2-#10：超时/熔断异常同样在策略边界外汇一（Polly 类型不外泄）。
+    /// 同样执行非幂等防护（<paramref name="retryAllowed"/> 由调用方按 HTTP 方法经
+    /// <see cref="RetryGuard.IsRetryAllowedForMethod(string, ResilienceOptions?)"/> 判定），非幂等方法退化为超时加熔断；
+    /// 超时与熔断异常在策略边界外汇一（Polly 类型不外泄）。
     /// </remarks>
     private async Task<TResult> ExecuteWithoutCloneAsync<TResult>(
         bool retryAllowed,
@@ -373,7 +364,7 @@ public sealed class ResilientHttpClient : IEnhancedHttpClient, IEncryptableHttpC
 #endif
 
     /// <summary>
-    /// H-9 共享流式核心：对<b>首次 MoveNextAsync（连接建立 + 首个元素产出）</b>施加
+    /// H-9 共享流式核心：对首次 MoveNextAsync（连接建立 + 首个元素产出）施加
     /// <see cref="TimeoutOptions.StreamConnectTimeoutSeconds"/> 超时守卫（原生 CTS，绕开 Polly）。
     /// </summary>
     /// <remarks>

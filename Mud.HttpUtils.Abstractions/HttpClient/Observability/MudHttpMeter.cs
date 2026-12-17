@@ -42,7 +42,7 @@ public static class MudHttpMeter
     /// <remarks>
     /// <para>
     /// Counter/Histogram 的 Add/Record 在无监听器时本身已是空操作，真正的开销在于
-    /// <b>调用点构造的 tag 数组</b>。调用方据此在构造 tags 之前短路，实现零监听场景零分配。
+    /// 调用点构造的 tag 数组。调用方据此在构造 tags 之前短路，实现零监听场景零分配。
     /// </para>
     /// <para>
     /// <see cref="System.Diagnostics.Metrics.Meter"/> 未提供 HasListeners，故以各内建 instrument 的
@@ -138,8 +138,8 @@ public static class MudHttpMeter
             description: "令牌恢复（401 重试）次数与结果");
 
     /// <summary>
-    /// 令牌刷新被负缓存窗口抑制的次数（维度：token_manager_key）。
-    /// 当刷新失败后 5 秒（默认）内的后续调用不再发起新刷新，直接重抛上次异常时计数。
+    /// 令牌刷新因负缓存窗口被抑制的次数（维度：token_manager_key）。
+    /// 刷新失败后的窗口期内，后续调用直接重抛上次异常并计一次。
     /// </summary>
     public static readonly Counter<long> TokenRefreshSuppressedCounter =
         Instance.CreateCounter<long>("mud.token.refresh.suppressed", unit: "{operation}",
@@ -170,17 +170,16 @@ public static class MudHttpMeter
     private static volatile HashSet<string>? s_lookup;
 
     /// <summary>
-    /// G20/policy_key 维度键的唯一字面量定义（CircuitBreakerStateObserver 事件 tags、Gauge 与
-    /// PollyResiliencePolicyProvider 指标 tags 共用）。public 以便 Resilience 项目引用（无 InternalsVisibleTo）。
+    /// policy_key 维度键的字面量定义，供 Gauges、Activity 事件与弹性提供器共用。
+    /// public 以便 Resilience 项目直接引用（无 InternalsVisibleTo）。
     /// </summary>
     public const string PolicyKeyTag = "policy_key";
 
     /// <summary>
-    /// 按 <see cref="MudHttpObservabilityOptions.MetricTagAllowlist"/> 过滤指标维度，
-    /// 白名单之外的 tag 被丢弃（#6 高基数治理的机制化防线）。所有指标写入点统一调用。
+    /// 按 <see cref="MudHttpObservabilityOptions.MetricTagAllowlist"/> 过滤指标维度，白名单之外的 tag 被丢弃，用于约束标签基数。所有指标写入点统一调用本方法。
     /// </summary>
     /// <remarks>
-    /// 默认白名单（引用未变更时）直接返回原数组（零分配）；白名单被替换后按引用变更重建查找集。
+    /// 白名单引用未变更时直接返回原数组（零分配）；替换后按引用变更重建查找集。
     /// </remarks>
     public static KeyValuePair<string, object?>[] FilterTags(KeyValuePair<string, object?>[] tags)
     {
@@ -258,14 +257,18 @@ public enum CircuitBreakerState
 /// 熔断器状态观察器，维护所有 policyKey 的当前状态，供 <see cref="MudHttpMeter.CircuitBreakerState"/> ObservableGauge 读取。
 /// </summary>
 /// <remarks>
-/// 使用 <see cref="ConcurrentDictionary{TKey, TValue}"/> 实现无锁读写。
-/// Polly v7 经典 API 没有原生的状态变化事件，需要在 onBreak/onReset/onHalfOpen 回调中手动调用 <see cref="SetState"/>。
-/// <para><strong>不变量（守门规则）</strong>：policy key 必须有界（静态常量或方法级派生键，基数以接口方法数为上界），
-/// 禁止引入按请求派生的键，否则字典将无界增长；<c>RemoveState</c> 当前无生产调用方正是依赖该不变量。</para>
+/// 使用 <see cref="ConcurrentDictionary{TKey, TValue}"/> 实现无锁读写。Polly v7 经典 API 无原生状态变更事件，需在 onBreak/onReset/onHalfOpen 回调中调用 <see cref="SetState"/>。
+/// <para>不变量：policy key 必须有界（静态常量或方法级派生键，基数以接口方法数为上界），禁止按请求派生，否则字典无界增长。</para>
 /// </remarks>
 public static class CircuitBreakerStateObserver
 {
     private static readonly ConcurrentDictionary<string, CircuitBreakerState> s_states = new();
+
+    /// <summary>
+    /// 应用作用域分隔符：per-app 提供器写入的状态键为应用键加分隔符加策略键，
+    /// 全局单例提供器的状态键不含分隔符。
+    /// </summary>
+    internal const char AppScopeSeparator = '\u001F';
 
     /// <summary>
     /// 设置指定 policyKey 的熔断器状态。
@@ -314,6 +317,42 @@ public static class CircuitBreakerStateObserver
     }
 
     /// <summary>
+    /// 移除具有指定前缀的全部状态记录，供 per-app 解析器在应用失效或销毁时清理。
+    /// </summary>
+    /// <param name="prefix">状态键前缀。</param>
+    /// <returns>实际移除的条目数。</returns>
+    internal static int RemoveByPrefix(string prefix)
+    {
+        if (string.IsNullOrEmpty(prefix))
+            return 0;
+
+        var removed = 0;
+        foreach (var key in s_states.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.Ordinal) && s_states.TryRemove(key, out _))
+                removed++;
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// 移除全部带应用作用域前缀的状态记录，不影响全局单例提供器的条目。
+    /// </summary>
+    /// <returns>实际移除的条目数。</returns>
+    internal static int ClearAppScoped()
+    {
+        var removed = 0;
+        foreach (var key in s_states.Keys)
+        {
+            if (key.IndexOf(AppScopeSeparator) >= 0 && s_states.TryRemove(key, out _))
+                removed++;
+        }
+
+        return removed;
+    }
+
+    /// <summary>
     /// 获取所有 policyKey 的当前状态，作为 ObservableGauge 的观测值集合。
     /// </summary>
     /// <returns>观测值集合。</returns>
@@ -329,12 +368,20 @@ public static class CircuitBreakerStateObserver
             var includeKey = MudHttpMeter.IsTagAllowed(MudHttpMeter.PolicyKeyTag);
             foreach (var kvp in s_states)
             {
+                // CR-02：存储键可能带"{appKey}\u001F"前缀（跨应用隔离），对外 tag 仍暴露可读的 policyKey。
+                var displayKey = StripAppScope(kvp.Key);
                 yield return includeKey
                     ? new Measurement<int>((int)kvp.Value,
-                        new KeyValuePair<string, object?>(MudHttpMeter.PolicyKeyTag, kvp.Key))
+                        new KeyValuePair<string, object?>(MudHttpMeter.PolicyKeyTag, displayKey))
                     : new Measurement<int>((int)kvp.Value);
             }
         }
+    }
+
+    private static string StripAppScope(string key)
+    {
+        var idx = key.IndexOf(AppScopeSeparator);
+        return idx >= 0 ? key.Substring(idx + 1) : key;
     }
 
     /// <summary>

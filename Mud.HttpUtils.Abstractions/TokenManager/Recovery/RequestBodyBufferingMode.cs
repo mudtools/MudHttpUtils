@@ -12,11 +12,11 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 缓冲的目标是让 401 之后的<b>无损重放</b>成为可能；但它本身有代价（读取、拷贝、替换请求体，
-/// 并改变流式上传的语义），而 401 是低频事件，代价却由<b>全部正常请求</b>承担 —— 故提供本开关。
+/// 缓冲的目标是让 401 之后的无损重放成为可能；但它本身有代价（读取、拷贝、替换请求体，
+/// 并改变流式上传的语义），而 401 是低频事件，代价却由全部正常请求承担 —— 故提供本开关。
 /// </para>
 /// <para>
-/// <b>不设 <c>Disabled</c> 态</b>：既有 <see cref="TokenRecoveryOptions.MaxCachedRequestBodyBytes"/> == 0
+/// 不设 <c>Disabled</c> 态：既有 <see cref="TokenRecoveryOptions.MaxCachedRequestBodyBytes"/> == 0
 /// 已表达"流式优先 / 不缓冲"（该值下不做任何预读，带体请求放弃 401 重试但正常发送）。
 /// 增设第三个枚举态属功能冗余。
 /// </para>
@@ -24,7 +24,7 @@ namespace Mud.HttpUtils;
 public enum RequestBodyBufferingMode
 {
     /// <summary>
-    /// 默认（兼容既有三态模型）：内存型内容惰性重放，流式内容在<b>声明长度且未超限</b>时按上限缓冲；
+    /// 默认（兼容既有三态模型）：内存型内容惰性重放，流式内容在声明长度且未超限时按上限缓冲；
     /// 未声明长度（chunked）的流式内容不预读。
     /// </summary>
     Auto = 0,
@@ -32,7 +32,7 @@ public enum RequestBodyBufferingMode
     /// <summary>
     /// 仅认可内存型内容（<see cref="ByteArrayContent"/> / <see cref="StringContent"/> /
     /// <see cref="System.Net.Http.FormUrlEncodedContent"/> 及 <c>System.Net.Http.Json</c> 系内容）的重放能力，
-    /// <b>完全不触碰</b>任何流式内容 —— 高吞吐上传场景推荐（避免为低频 401 承担流读取与拷贝）。
+    /// 完全不触碰任何流式内容 —— 高吞吐上传场景推荐（避免为低频 401 承担流读取与拷贝）。
     /// </summary>
     MemoryOnly = 1,
 }

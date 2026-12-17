@@ -9,55 +9,21 @@ namespace Mud.HttpUtils;
 
 
 /// <summary>
-/// <b>可选</b>的 v2 版本化信封编解码器 —— 在默认形态之外提供自描述前缀（<c>v2:</c>）与
-/// 显式过期态，供「过期态需要被表达 / 需要与缺失态区分」的下游显式启用。
+/// 写入带 v2 前缀信封、可表达显式已过期态的编解码器。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>默认形态零变化</b>：本 codec 不被任何默认路径使用 —— 未显式启用时（如
-/// <c>RedisTokenStoreOptions.UseVersionedEnvelope</c> 为 <c>false</c>），写入形态与
-/// <see cref="DefaultTokenStoreCodec"/> 逐字节一致（默认形态不得漂移）。
-/// </para>
-/// <para>
-/// <b>三态编码矩阵</b>：
-/// <list type="bullet">
-/// <item><description>有效：<c>v2:{expiresInSeconds}|{token}</c>（相对秒 &gt; 0）。</description></item>
-/// <item><description>无 TTL 信息：<c>v2:{expiresInSeconds}|{token}</c>（相对秒 ≤ 0，与默认形态同义）。</description></item>
-/// <item><description>显式已过期：<see cref="ExpiredValue"/>（<c>v2:expired|</c>）；解码投影为
-/// <c>(null, 0)</c> —— 即「无令牌」，与墓碑/缺失语义一致。</description></item>
-/// </list>
-/// </para>
-/// <para>
-/// <b>两阶段切换纪律（混部署风险）</b>：<b>先升级全部读取方</b>（含 v2 前缀识别的库版本），再开启写入开关。
-/// 原因是旧版本 reader 读到 v2 值必然解码失败 —— 前缀段 <c>v2:3600</c> / <c>v2:expired</c> 非数值，
-/// 旧实现的 <c>long.TryParse</c> 失败后返回 <c>null</c>（miss）。该方向<b>安全</b>（走刷新路径，不会把过期值误判为有效令牌），
-/// 但会让旧实例持续 miss 并重复刷新，故禁止「写入方先升级」的逆序切换。
-/// </para>
-/// <para>
-/// <b>读取兼容</b>：<see cref="Decode"/> 对非 v2 形态（默认 v1 形态、迁移期旧格式）<b>委托默认 codec 直读</b>，
-/// 故读取方换成本 codec 后旧数据不丢；同时 <see cref="DefaultTokenStoreCodec"/> 已具备 v2 前缀识别
-/// （读取方先升级即可读 v2 值，无需改配置）。
-/// </para>
-/// <para>
-/// <b>写入面</b>：<see cref="Encode"/> 恒写 v2 形态（本 codec 的存在意义即写入形态切换）；
-/// 需要「写默认形态 + 读 v2」的过渡期组合时，直接用 <see cref="DefaultTokenStoreCodec"/>（已支持 v2 读取）。
-/// </para>
-/// <para>
-/// <b>与迁移期格式组合</b>：存量数据为旧「绝对毫秒戳」（<c>{expireMs}|{token}</c>）的下游请用
-/// <c>new MigrationTokenStoreCodec(newFormatCodec: VersionedTokenStoreCodec.Instance)</c> ——
-/// 写 v2 形态、读侧仍是「旧绝对戳 / v2 信封 / 相对秒」三路兼容（v2 自描述值不参与量级判别）。
-/// </para>
+/// 未被任何默认路径启用。写入恒带 v2 前缀，旧读取方读到会解码失败并按 miss 处理，故须先升级全部读取方再开启写入。读取对非 v2 形态委托 <see cref="DefaultTokenStoreCodec"/>。
 /// </remarks>
 public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
 {
-    /// <summary>版本前缀（默认 v1 形态无前缀；旧 reader 读到该前缀的值必然解码失败 = miss，安全方向）。</summary>
+    /// <summary>版本前缀；旧读取方遇到该前缀会解码失败并按 miss 处理。</summary>
     public const string VersionPrefix = "v2:";
 
     /// <summary>显式「已过期」标记（占据相对秒段）。</summary>
     public const string ExpiredMarker = "expired";
 
     /// <summary>
-    /// 显式「已过期」存储值（<c>v2:expired|</c>，尾段为可空占位）；写侧语义 = 删除该键（不写僵尸 TTL）。
+    /// 显式已过期的存储值，写入时等同删除该键。
     /// </summary>
     public const string ExpiredValue = VersionPrefix + ExpiredMarker + "|";
 
@@ -65,7 +31,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
     public static VersionedTokenStoreCodec Instance { get; } = new();
 
     /// <summary>
-    /// 存储值是否为 v2 信封形态（<b>仅前缀识别</b>，不校验内部结构）。
+    /// 存储值是否为 v2 信封形态（仅前缀识别，不校验内部结构）。
     /// </summary>
     /// <param name="encoded">存储字符串。</param>
     /// <returns>以 <see cref="VersionPrefix"/> 起始时为 true。</returns>
@@ -73,8 +39,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
         => encoded != null && encoded.StartsWith(VersionPrefix, StringComparison.Ordinal);
 
     /// <summary>
-    /// 解析 v2 信封为<b>三态</b>结果（唯一能观察「显式已过期」态的公开面 ——
-    /// <see cref="ITokenStoreCodec.Decode"/> 的二元组契约无法承载第三态）。
+    /// 解析 v2 信封为三态结果，可观察显式已过期态（二元组解码契约无法承载第三态）。
     /// </summary>
     /// <param name="encoded">存储字符串。</param>
     /// <param name="state">解析出的语义态；解析失败时无意义。</param>
@@ -83,7 +48,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
     /// <returns>v2 形态且结构合法返回 <c>true</c>；非 v2 形态 / 结构非法（无分隔符、分隔符在首位、前导段既非数值也非
     /// <see cref="ExpiredMarker"/>）返回 <c>false</c>（miss 契约，不抛异常）。</returns>
     /// <remarks>
-    /// 已过期态的尾段按<b>占位忽略</b>（不投影为令牌）—— 该态语义即「已过期」，不携带可消费令牌。
+    /// 已过期态的尾段按占位忽略（不投影为令牌）—— 该态语义即「已过期」，不携带可消费令牌。
     /// </remarks>
     public static bool TryDecodeEnvelope(string? encoded, out TokenStoreEnvelopeState state, out string? token, out long expiresInSeconds)
     {
@@ -124,8 +89,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
 
     /// <inheritdoc />
     /// <remarks>
-    /// 写 v2 形态 <c>v2:{expiresInSeconds}|{token}</c>；空令牌返回 <c>null</c>（墓碑语义，与默认 codec 一致）。
-    /// 显式过期态不经本方法写入（二叉组契约无法表达），用 <see cref="ExpiredValue"/> 写入。
+    /// 写入恒带 v2 前缀；空令牌返回 null（等同删除）。显式过期态经 <see cref="ExpiredValue"/> 表达。
     /// </remarks>
     public string? Encode(string? token, long expiresInSeconds)
     {
@@ -141,9 +105,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
 
     /// <inheritdoc />
     /// <remarks>
-    /// v2 形态走 <see cref="TryDecodeEnvelope"/> 投影（显式已过期态 ⇒ <c>(null, 0)</c>，即 miss 语义）；
-    /// 非 v2 形态委托 <see cref="DefaultTokenStoreCodec"/> 直读（读取兼容，旧数据不丢）。
-    /// 需要区分「已过期」与「无 TTL 信息」的调用方请改用 <see cref="TryDecodeEnvelope"/>。
+    /// v2 形态经 <see cref="TryDecodeEnvelope"/> 投影，显式已过期态按 miss 处理；非 v2 形态委托 <see cref="DefaultTokenStoreCodec"/> 直读。
     /// </remarks>
     public (string? Token, long ExpiresInSeconds)? Decode(string? encoded)
     {

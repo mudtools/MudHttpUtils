@@ -10,26 +10,17 @@ using System.Net.Sockets;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// M2-#8.2：连接期 SSRF 校验处理器（仅 net6.0+；<see cref="SocketsHttpHandler.ConnectCallback"/> 与
-/// <c>DnsEndPoint</c> 在 netstandard2.0 不可用）。
-/// </summary>
+/// <summary>在建连前校验目标 IP 的 HTTP 处理器。</summary>
 /// <remarks>
-/// <para><b>根治 DNS rebinding TOCTOU</b>：<see cref="UrlValidator.ValidateUrl"/> 在 URL 校验期解析一次 IP，
-/// HttpClient 建连时可能再次解析得到不同结果。本处理器经由 <see cref="SocketsHttpHandler.ConnectCallback"/>
-/// 对<b>实际建连的 IP</b> 执行 <see cref="IIpAddressPolicy.IsAllowed"/> 准入校验，校验通过后才建立 TCP 连接。</para>
-/// <para>实现说明：.NET 的 <see cref="SocketsHttpHandler"/> 为 sealed，无法继承 —— 此处采用组合模式
-/// （继承 <see cref="HttpMessageHandler"/>，内部持有配置了 ConnectCallback 的 SocketsHttpHandler 实例）。</para>
-/// <para>注意：设置 ConnectCallback 后，DNS 解析由回调负责 —— <c>DnsEndPoint</c> 仅提供
-/// <c>Host</c>/<c>Port</c>（无已解析的 <c>Address</c>）。处理器在回调内解析主机名
-/// （Host 为 IP 字面量时直接使用），逐个候选 IP 校验，连接到第一个被允许的地址。</para>
-/// <para>用法：</para>
-/// <code>
-/// services.AddMudHttpClientSsrfProtection(); // 注册 IIpAddressPolicy（默认 fail-closed）
-/// services.AddMudHttpClient("api")
-/// .AddMudHttpClientSsrfProtection(); // 启用连接期校验
-/// </code>
+/// 经 ConnectCallback 解析主机名并对每个候选 IP 执行 <see cref="IIpAddressPolicy.IsAllowed"/>，仅连接首个被允许的地址，
+/// 抵御 DNS rebinding 绕过。自动重定向关闭，重定向复验由上层手动循环承接。仅 net6.0+ 可用。
 /// </remarks>
+/// <example>
+/// <code>
+/// services.AddMudHttpClientSsrfProtection();
+/// services.AddMudHttpClient("api").AddMudHttpClientSsrfProtection();
+/// </code>
+/// </example>
 public sealed class SsrfSafeSocketsHttpHandler : HttpMessageHandler
 {
     private readonly IIpAddressPolicy _policy;

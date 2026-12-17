@@ -7,21 +7,10 @@
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 只读顺序组合流 —— 先读尽 <c>first</c>，随后顺序读取 <c>second</c>。
-/// </summary>
+/// <summary>顺序拼接两段只读流。</summary>
 /// <remarks>
-/// 用于 Trace 日志路径：日志只需前 <c>MaxDebugLogBodyLength</c> 字节的截断缓冲（memoryStream），
-/// 而业务反序列化必须读到<b>全量</b>响应体 —— 组合流以"已缓冲前缀 + 原始流剩余"的顺序拼接，
-/// 使两者共用同一份已消费数据，内存有界且 chunked（无 Content-Length）响应同样可用。
-/// <para>
-/// 所有权语义与 <c>EnhancedHttpClient.DisposableStream</c> 范式一致：<c>leaveOpen: true</c> 时
-/// <see cref="Stream.Dispose(bool)"/> 不释放底层两段流（由外层既有 <c>using</c>/<c>await using</c> 收口）。
-/// </para>
-/// <para>
-/// 零反射、AOT 安全；<see cref="CanSeek"/> 恒为 <c>false</c>（顺序单次读取，不可回卷，
-/// 与 System.Text.Json 反序列化对不可 seek 流的顺序读取契约一致）。
-/// </para>
+/// 先读尽第一段再读第二段，用于"已缓冲前缀 + 原始流剩余"的复用场景；<see cref="CanSeek"/> 恒为 <c>false</c>。
+/// 释放时是否级联释放底层流由构造参数决定。
 /// </remarks>
 internal sealed class ConcatReadOnlyStream : Stream
 {

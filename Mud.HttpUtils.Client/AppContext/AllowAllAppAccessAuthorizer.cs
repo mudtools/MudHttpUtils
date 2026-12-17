@@ -8,27 +8,18 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 放行一切应用切换的授权器（显式逃生门）。
+/// 放行所有应用切换的授权器。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>MT-02（BC-18）</b>：<see cref="IAppAccessAuthorizer"/> 未注册时，生成代码的
-/// <c>UseApp(appKey)</c> / <c>UseAppScope(appKey)</c> / <c>BeginScope(appKey)</c> 会直接抛出
-/// <see cref="InvalidOperationException"/>（默认拒绝），以消除"调用方可凭请求参数中的 appKey
-/// 切换到任意租户应用并读取其令牌"的越权面。
-/// </para>
-/// <para>
-/// 本类型用于<b>单应用 / 完全受信 / 迁移过渡</b>场景，把"放行"从"隐式默认"变为
-/// <b>显式声明</b>，使安全意图在代码中可审计：
+/// 未注册 <see cref="IAppAccessAuthorizer"/> 时，生成代码的应用切换调用会抛
+/// <see cref="InvalidOperationException"/>；本类型用于单应用或完全受信宿主。无状态且线程安全，
+/// 多租户宿主应改用校验调用主体与 appKey 绑定的实现。
+/// </remarks>
+/// <example>
 /// <code>
 /// services.AddSingleton&lt;IAppAccessAuthorizer, AllowAllAppAccessAuthorizer&gt;();
 /// </code>
-/// </para>
-/// <para>
-/// 多租户宿主应实现自己的授权器，将 appKey 与当前调用主体（租户 / 用户）绑定校验，
-/// 而不是使用本类型。
-/// </para>
-/// </remarks>
+/// </example>
 public sealed class AllowAllAppAccessAuthorizer : IAppAccessAuthorizer
 {
     /// <inheritdoc />

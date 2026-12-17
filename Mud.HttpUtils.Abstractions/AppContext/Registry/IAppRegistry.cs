@@ -8,17 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 多应用注册表存储接口 —— 为 <see cref="DefaultAppManager{TAppContext}"/> 提供可替换的底层存储。
+/// 应用上下文存储的可替换接口。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 自定义存储（分片、外置、加密）只需实现本接口的 5 个成员，
-/// 业务逻辑守卫（大小写语义、默认应用回退、事件隔离等）由 <c>DefaultAppManager</c> 统一提供。
-/// </para>
-/// <para>
-/// 实现契约：语义与 <see cref="System.Collections.Concurrent.ConcurrentDictionary{TKey, TValue}"/>
-/// 对应成员一致，键为区分大小写的 <c>appKey</c>，线程安全。
-/// </para>
+/// 自定义存储只需实现本接口成员；大小写语义、默认应用回退与事件隔离等守卫由 <see cref="DefaultAppManager{TAppContext}"/> 统一提供。
+/// 实现须线程安全，键按序数比较（区分大小写）。
 /// </remarks>
 /// <typeparam name="TAppContext">应用上下文类型。</typeparam>
 public interface IAppRegistry<TAppContext>

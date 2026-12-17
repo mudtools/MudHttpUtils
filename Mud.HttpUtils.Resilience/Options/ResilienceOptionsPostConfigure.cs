@@ -12,16 +12,11 @@ using Microsoft.Extensions.Options;
 namespace Mud.HttpUtils.Resilience;
 
 /// <summary>
-/// <see cref="ResilienceOptions"/> 的后置配置器（）。
+/// 校验重试方法与幂等开关的语义冲突。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 当 <see cref="RetryOptions.AllowNonIdempotentRetry"/> 为 <c>true</c> 且
-/// <see cref="RetryOptions.RetryableHttpMethods"/> 偏离默认集合（即被显式收窄/改写）时记录警告，
-/// 避免「以为只放开部分方法，实际所有 HTTP 方法都可重试」的语义漂移
-/// （<c>RetryGuard</c> 在 <c>AllowNonIdempotentRetry=true</c> 时提前返回，方法集合被忽略）。
-/// </para>
-/// <para>不阻断启动：该组合可能是用户有意为之。</para>
+/// <see cref="RetryOptions.AllowNonIdempotentRetry"/> 为 <c>true</c> 时方法集合被忽略，
+/// 若集合同时偏离默认值则记警告，避免"只放开部分方法"的语义误判；不阻断启动。
 /// </remarks>
 internal sealed class ResilienceOptionsPostConfigure : IPostConfigureOptions<ResilienceOptions>
 {

@@ -8,24 +8,11 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记接口允许路由模板中存在未匹配的 <c>{token}</c> 占位符（编译期决策）。
+/// 标注接口允许路由模板保留未匹配占位符。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 在 Mud.HttpUtils 中，此特性作为<strong>编译期决策</strong>：源生成器读取此特性后，
-/// 在生成的 URL 构建代码中<strong>跳过未匹配占位符的替换</strong>（保留 <c>{token}</c> 字面量），
-/// 允许后续通过 <c>DelegatingHandler</c> 或拦截器重写。
-/// </para>
-/// <para>
-/// 未标记此特性时，未匹配的占位符将触发编译器警告或异常（默认行为不变）。
-/// </para>
-/// <para>
-/// <b>命名空间（G8-13 · 破坏性变更 BC2）</b>：本类型原位于 <c>Mud.HttpUtils</c>，是
-/// <c>Mud.HttpUtils.Attributes</c> 程序集内唯一的命名空间例外；为保持公开面一致性已迁入
-/// <see cref="Mud.HttpUtils.Attributes"/>（与其余全部特性一致）。消费方改用
-/// <c>using Mud.HttpUtils.Attributes;</c> 即可（该 using 通常已存在）。
-/// 源生成器按<strong>简单名</strong>匹配特性，故对生成行为无影响。
-/// </para>
+/// 生成器读取后跳过未匹配占位符的替换，保留占位符字面量，交由后续处理器重写。
+/// 未标注时未匹配占位符由生成器诊断报出。
 /// </remarks>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = false, Inherited = true)]
 public sealed class AllowUnmatchedRouteParametersAttribute : Attribute

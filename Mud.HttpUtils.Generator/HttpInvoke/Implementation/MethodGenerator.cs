@@ -461,7 +461,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 为「生成器无法实现」的接口方法发射契约占位实现；<c>[IgnoreGenerator]</c> 方法与使用方已手写实现的方法除外。
+    /// 为无法实现的接口方法发射契约占位实现。
     /// </summary>
     /// <param name="codeBuilder">代码缓冲区。</param>
     /// <param name="context">生成上下文。</param>
@@ -469,17 +469,8 @@ internal class MethodGenerator : ICodeFragmentGenerator
     /// <param name="reason">占位原因（写入 HTTPCLIENT024 诊断消息）。</param>
     /// <remarks>
     /// <para>
-    /// <c>[IgnoreGenerator]</c>（接口级/方法级）语义为「生成器完全跳过、由使用方自行实现」，
-    /// 此时发射占位成员会与使用方的实现冲突，故必须保持不发射。
-    /// </para>
-    /// <para>
-    /// 同理，使用方在 partial 实现类中手写该方法（占位实现落地前的可用写法）时也必须让路，
-    /// 否则构成重复定义（CS0111）。见 <see cref="ContractPlaceholder.IsImplementedByUser"/>。
-    /// </para>
-    /// <para>
-    /// 真正发射占位时同步报告 <c>HTTPCLIENT024</c>：占位成员运行期必抛异常，
-    /// 故编译期必须始终可见 —— 不能依赖「该成员上的其它诊断」兜底，
-    /// 因为其中的分析器诊断（MUD001/MUD002）在生成器报出「Error + NotConfigurable」诊断时会整体消失。
+    /// 标注 IgnoreGenerator、已登记为已发射、或使用方已在 partial 实现类手写的方法不发射占位，否则构成重复定义。
+    /// 发射占位时同步报告 HTTPCLIENT024：占位在运行期必抛异常，编译期必须始终可见。
     /// </para>
     /// </remarks>
     private static void EmitContractCompletionStub(
@@ -502,30 +493,12 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 发射「不受支持的方法」占位实现：成员体直接抛 <see cref="System.NotSupportedException"/>。
+    /// 发射不受支持方法的占位实现。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>背景（缺陷修复）</b>：此前对无法生成的方法直接跳过（不发射成员），生成的实现类因而缺失接口成员
-    /// → 编译报 <c>CS0535</c>。该错误既未说明根因，又会掩盖同编译中真正的诊断
-    /// （典型：MUD001「缺少 HTTP 方法特性」—— 它本应是最直接的提示）。
-    /// </para>
-    /// <para>
-    /// <b>修复方式</b>：始终发射占位成员，使实现类满足接口契约（不再产生 CS0535），
-    /// 让 MUD001/MUD002/HTTPCLIENT004/005 等诊断正常呈现；若该成员在运行期被调用，
-    /// 会以明确消息快速失败，而非产生难以定位的编译错误。
-    /// </para>
-    /// <para>
-    /// <b>签名保真</b>：占位成员必须与接口签名逐项一致，否则编译器报 <c>CS0535</c>（更糟：报 <c>CS8767</c> 之类的隐式实现不匹配）。
-    /// 因此需按需补齐修饰符：
-    /// <list type="bullet">
-    ///   <item><c>unsafe</c> —— 指针/函数指针签名（如 <c>Task&lt;string&gt; M(int* p)</c>），
-    ///         缺失会报「指针不得在安全上下文中使用」；</item>
-    ///   <item><c>static</c> —— 接口静态抽象成员（C# 11+，<c>static abstract</c>）由实现类的<b>静态</b>成员满足，
-    ///         缺失会持续报 CS0535；</item>
-    ///   <item><c>ref</c>/<c>ref readonly</c> 返回 —— <c>throw</c> 表达式不能作为 ref 返回值，
-    ///         须改用语句体 <c>{ throw ...; }</c>。</item>
-    /// </list>
+    /// 成员体直接抛 <see cref="System.NotSupportedException"/>，使实现类满足接口契约并让其它诊断正常呈现。
+    /// 签名须与接口逐项一致：按需补齐 unsafe 与 static 修饰符，ref 返回改用语句体。
     /// </para>
     /// </remarks>
     private static void EmitUnsupportedMethodStub(StringBuilder codeBuilder, IMethodSymbol methodSymbol)
@@ -888,7 +861,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
     /// </summary>
     /// <remarks>
     /// 原类级压制（ClassStructureGenerator）已移除，改为方法级精准覆盖所有经执行器间接 JSON 序列化的生成方法
-    /// （[审查修订 D6/D14]：响应反序列化 + IAsyncEnumerable 流式 + byte[] 下载带 Cache/Resilience 路径）。
+    /// （响应反序列化 + IAsyncEnumerable 流式 + byte[] 下载带 Cache/Resilience 路径）。
     /// </remarks>
     private static void WriteMethodLevelSuppressMessage(StringBuilder codeBuilder)
     {
@@ -1170,11 +1143,11 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 判断<b>异步形态的内部返回类型</b>是否为 void（即非泛型 <c>Task</c>/<c>ValueTask</c>）。
+    /// 判断异步形态的内部返回类型是否为 void（即非泛型 <c>Task</c>/<c>ValueTask</c>）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>注意：此处不要"清理"为字面 void 判定</b>。字面 <c>void</c> 返回类型已被返回类型门禁
+    /// 注意：此处不要"清理"为字面 void 判定。字面 <c>void</c> 返回类型已被返回类型门禁
     /// （<c>ReturnTypeSupport.IsSupported</c>）拒绝，不会进入方法体生成；本分支服务的是
     /// <c>MethodAnalysisResult.AsyncInnerReturnType</c> —— 非泛型 <c>Task</c>/<c>ValueTask</c>
     /// 经 <c>TypeSymbolHelper.ExtractAsyncInnerType</c> 解析得到的字面 <c>"void"</c>。
@@ -1188,10 +1161,14 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// G7-09：为直达/流式返回类型追加所有权 remarks（XML 文档注释），避免调用方误用导致响应泄漏。
-    /// 执行器拥有响应生命周期的普通返回类型（<c>byte[]</c>/<c>Task&lt;T&gt;</c> 等）不追加，保持生成面精简。
-    /// 与 G7-16（手动枚举器 + ConfigureAwait(false)）联动：流式所有权文档在此有正确落点。
+    /// 为直达与流式返回类型追加所有权 remarks。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 执行器持有响应生命周期的普通返回类型不追加。流式返回提示须完整枚举并释放枚举器，
+    /// 直达返回（响应消息、流）提示由调用方释放。
+    /// </para>
+    /// </remarks>
     private static void AppendOwnershipRemarks(StringBuilder codeBuilder, MethodAnalysisResult methodInfo)
     {
         if (methodInfo.IsAsyncEnumerableReturn)
@@ -1223,9 +1200,13 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// [v2.4 §2.4] 判断类型是否为 HttpResponseMessage（直达返回路径）。
-    /// 支持简写和全限定名。
+    /// 判断类型是否为 HttpResponseMessage（直达返回路径）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 同时接受简写与完全限定名。
+    /// </para>
+    /// </remarks>
     private static bool IsHttpResponseMessageType(string type)
     {
         return type == "HttpResponseMessage" ||
@@ -1233,7 +1214,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// [v2.4 §2.4 同构] 判断类型是否为 <c>Stream</c>（直达返回路径，走 SendStreamAsync）。
+    /// 判断类型是否为 <c>Stream</c>（直达返回路径，走 SendStreamAsync）。
     /// 支持简写、全限定名与可空注记（<c>Stream?</c>）。
     /// </summary>
     /// <remarks>
@@ -1252,13 +1233,13 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 判断方法是否为「直达返回」：绕过请求执行器、直接调用客户端原始 API。
+    /// 判断方法是否为直达返回。
     /// </summary>
     /// <remarks>
-    /// 当前直达返回类型为 <c>HttpResponseMessage</c>（SendRawAsync）、<c>Stream</c>（SendStreamAsync）
-    /// 与 <c>IAsyncEnumerable&lt;T&gt;</c>（SendAsAsyncEnumerable，GEN-08）。
-    /// 该路径不参与 Cache/Resilience/Response&lt;T&gt; 编排，故与编排配置组合时报告
-    /// <c>HTTPCLIENT025</c>（Warning），避免配置静默失效。
+    /// <para>
+    /// 直达返回类型为 HttpResponseMessage、Stream 与 IAsyncEnumerable；该路径绕过请求执行器，
+    /// 不参与缓存与弹性编排，与编排配置组合时报 HTTPCLIENT025（Warning）。
+    /// </para>
     /// </remarks>
     private static bool IsDirectReturnType(MethodAnalysisResult methodInfo)
     {
@@ -1272,8 +1253,13 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// F-1（M4）：检测是否为文件下载方法（含 <c>[FilePath]</c> 参数，生成器将路由到 <c>DownloadLargeAsync</c>）。
+    /// 检测是否为文件下载方法。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 含 FilePath 参数的方法由生成器路由到大批量下载执行路径。
+    /// </para>
+    /// </remarks>
     private static bool IsFilePathDownload(MethodAnalysisResult methodInfo)
         => methodInfo.Parameters.Any(p => p.Attributes.Any(a => a.Name == HttpClientGeneratorConstants.FilePathAttribute));
 
@@ -1736,7 +1722,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 获取方法声明位置（E-4）：优先方法语法节点，回退接口声明。
+    /// 获取方法声明位置：优先方法语法节点，回退接口声明。
     /// </summary>
     private static Location GetMethodLocation(GeneratorContext context, MethodAnalysisResult methodInfo)
     {

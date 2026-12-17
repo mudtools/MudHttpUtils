@@ -20,10 +20,7 @@ public abstract partial class TokenManagerBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// 默认实现走 scope 感知路径（与 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> 一致），
-    /// 不再静默返回默认作用域令牌。不支持 scope 的派生类应覆写并抛 <see cref="NotSupportedException"/>
-    /// （否则调用方会静默拿到默认作用域令牌，构成 scope 错配 / 潜在越权风险；
-    /// 支持按作用域取令牌的子类<b>必须覆写本重载</b>，<c>StandardOAuth2TokenManager</c>（Client 程序集）已覆写）。
+    /// 默认实现按作用域取值。不支持作用域的派生类应覆写并抛 <see cref="NotSupportedException"/>，否则调用方会静默拿到默认作用域令牌。
     /// </remarks>
     public virtual Task<string> GetTokenAsync(string[]? scopes, CancellationToken cancellationToken = default)
     {
@@ -38,21 +35,21 @@ public abstract partial class TokenManagerBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// <para><b>取消传播语义</b>：直接调用路径下，首个调用方的 <paramref name="cancellationToken"/>
+    /// <para>取消传播语义：直接调用路径下，首个调用方的 <paramref name="cancellationToken"/>
     /// 会传入锁内刷新操作。若该调用方取消，则正在进行的共享刷新将被中止，其余等待者将在各自重试时发起新的刷新。
     /// 此行为是"尊重调用方取消"的有意设计，并非缺陷。</para>
     /// <para>401 恢复路径已做取消隔离（<c>TokenRecoveryExecutor</c> 使用独立 CT），不受此语义影响。</para>
-    /// <para><b>实现约定（子类必读）</b>：</para>
+    /// <para>实现约定（子类必读）：</para>
     /// <list type="bullet">
-    /// <item><description>本方法在<b>持有作用域键控锁（<see cref="KeyedLockTable"/>）期间</b>调用
+    /// <item><description>本方法在持有作用域键控锁（<see cref="KeyedLockTable"/>）期间调用
     /// <see cref="RefreshTokenCoreAsync"/> / <see cref="RefreshTokenWithScopesAsync"/>。</description></item>
-    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，<b>不可重入</b>：
-    /// 刷新实现内部<b>不得</b>再次调用本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/>
-    /// 或 <see cref="GetTokenAsync(CancellationToken)"/>，否则将<b>自锁死</b>（同线程永久等待自己持有的信号量）。</description></item>
+    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，不可重入：
+    /// 刷新实现内部不得再次调用本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/>
+    /// 或 <see cref="GetTokenAsync(CancellationToken)"/>，否则将自锁死（同线程永久等待自己持有的信号量）。</description></item>
     /// <item><description>需要复用已缓存令牌时，请在刷新实现内使用 <see cref="GetCachedCredentialToken()"/> /
-    /// <see cref="GetCachedCredentialToken(string)"/> 等<b>不加锁</b>的读取入口。</description></item>
+    /// <see cref="GetCachedCredentialToken(string)"/> 等不加锁的读取入口。</description></item>
     /// <item><description>取消语义：若取消发生在"等待锁"阶段，锁不会被获取，缓存保持原状；
-    /// 若发生在"持有锁刷新"阶段，异常向上传播且<b>不会写入半成品缓存</b>（写入仅在刷新成功后执行）。</description></item>
+    /// 若发生在"持有锁刷新"阶段，异常向上传播且不会写入半成品缓存（写入仅在刷新成功后执行）。</description></item>
     /// </list>
     /// </remarks>
     public virtual async Task<string> GetOrRefreshTokenAsync(string[]? scopes, CancellationToken cancellationToken = default)
@@ -205,15 +202,15 @@ public abstract partial class TokenManagerBase
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
     /// <returns>刷新后的凭证令牌。</returns>
     /// <remarks>
-    /// <para><b>实现约定（子类必读）</b>：</para>
+    /// <para>实现约定（子类必读）：</para>
     /// <list type="bullet">
-    /// <item><description>本方法在<b>持有作用域键控锁（<see cref="KeyedLockTable"/>）期间</b>被调用
+    /// <item><description>本方法在持有作用域键控锁（<see cref="KeyedLockTable"/>）期间被调用
     /// （<c>RefreshTokenWithScopesAsync</c> 的默认实现亦然）。</description></item>
-    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，<b>不可重入</b>：
-    /// 本实现内部<b>不得</b>回调本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> /
+    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，不可重入：
+    /// 本实现内部不得回调本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> /
     /// <see cref="GetOrRefreshTokenAsync(CancellationToken)"/> / <see cref="GetTokenAsync(string[], CancellationToken)"/> /
-    /// <see cref="InvalidateTokenAsync(string[], CancellationToken)"/>，否则将<b>自锁死</b>。</description></item>
-    /// <item><description>需要复用已缓存令牌时，请使用<b>不加锁</b>的读取入口：
+    /// <see cref="InvalidateTokenAsync(string[], CancellationToken)"/>，否则将自锁死。</description></item>
+    /// <item><description>需要复用已缓存令牌时，请使用不加锁的读取入口：
     /// <see cref="GetCachedCredentialToken()"/> / <see cref="GetCachedCredentialToken(string)"/>。</description></item>
     /// <item><description>本方法抛出的异常会被基类记入负缓存窗口（<c>NegativeCacheSeconds</c>）并向调用方传播；
     /// <see cref="OperationCanceledException"/> 除外（取消不计为刷新失败）。</description></item>

@@ -24,32 +24,16 @@ public enum QuerySerializationMethod
 }
 
 /// <summary>
-/// 标记参数作为查询参数映射，将对象的所有属性展开为查询参数。
+/// 标注参数将其属性展开为查询参数。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，将参数对象的所有公共属性展开为 URL 查询参数。
-/// 参数类型应实现 <see cref="IQueryParameter"/> 接口，或为普通 POCO 对象。
-/// </para>
-/// <para>
-/// 对于嵌套属性，默认使用下划线分隔（如 User_Name），可通过 <see cref="PropertySeparator"/> 自定义分隔符。
-/// </para>
+/// 参数类型为普通 POCO 或实现 <see cref="IQueryParameter"/>；嵌套属性名以 <see cref="PropertySeparator"/> 连接。
 /// </remarks>
 /// <example>
-/// <code>
-/// public class SearchCriteria
-/// {
-///     public string? Keyword { get; set; }
-///     public int Page { get; set; }
-///     public int PageSize { get; set; }
-/// }
-/// 
+/// public class SearchCriteria { public string? Keyword { get; set; } }
+///
 /// [Get("/api/search")]
 /// Task&lt;SearchResult&gt; SearchAsync([QueryMap] SearchCriteria criteria);
-/// 
-/// // 调用: api.SearchAsync(new SearchCriteria { Keyword = "test", Page = 1, PageSize = 10 });
-/// // 生成: /api/search?Keyword=test&amp;Page=1&amp;PageSize=10
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false)]
 public sealed class QueryMapAttribute : Attribute

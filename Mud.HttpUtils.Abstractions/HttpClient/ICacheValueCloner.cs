@@ -12,7 +12,7 @@ namespace Mud.HttpUtils;
 /// 本接口为预留的克隆扩展点：设计意图是在 Clone 共享模式下于命中时返回克隆实例，
 /// 避免多个调用方共享同一可变对象导致跨请求数据串扰。
 /// <para>
-/// <b>当前状态（实测）</b>：本接口尚未在默认缓存路径接线
+/// 当前状态（实测）：本接口尚未在默认缓存路径接线
 /// （<c>MemoryHttpResponseCache</c> / <c>CacheResponseInterceptor</c> / DI 注册均不解析），
 /// 注册实现暂不生效，命中仍按引用共享。
 /// </para>

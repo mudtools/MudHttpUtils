@@ -113,19 +113,12 @@ internal static class HttpClientGeneratorConstants
     public static readonly string[] TimeoutAttributeNames = ["TimeoutAttribute", "Timeout"];
 
     /// <summary>
-    /// 所有已知的「HTTP 参数特性」名称集合（长名 + 短名）。
-    /// 参数若未标注其中任何一个，且不属于特殊类型，则按类型自动推断默认特性：简单类型 → <c>[Query]</c>、复杂类型 → <c>[Body]</c>。
+    /// 已知 HTTP 参数特性名集合（长名与短名）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>单一事实源</b>：原集合私有于 <c>ParameterAnalyzer</c>，与 <see cref="PathAttributes"/>、
-    /// <see cref="QueryAttribute"/> 等常量形成**第三份副本**（三处独立维护同一批特性名 ⇒ 改名/新增时静默失配）。
-    /// 现收敛到本类，由 <c>ConstantUsageGuardTests</c> 与 <c>ParameterAttributeNamesTests</c> 双向钉死成员集合。
-    /// </para>
-    /// <para>
-    /// <b>刻意不含</b>非参数级特性（<c>[Cache]</c>/<c>[Retry]</c>/<c>[CircuitBreaker]</c>/<c>[Timeout]</c>/
-    /// <c>[HeaderMerge]</c>/<c>[SerializationMethod]</c>/<c>[AllowUnmatchedRouteParameters]</c>）——
-    /// 它们不是「参数的 HTTP 语义标注」，纳入会改变自动推断行为（如把 <c>[Cache]</c> 参数当作已标注而漏推断）。
+    /// 唯一来源：参数未标注其中任一特性时按类型推断默认特性（简单类型走 Query、复杂类型走 Body）。
+    /// 刻意不含 Cache、Retry、CircuitBreaker、Timeout 等非参数级特性，纳入会改变自动推断行为。
     /// </para>
     /// </remarks>
     public static readonly HashSet<string> HttpParameterAttributeNames = new(StringComparer.Ordinal)
@@ -168,10 +161,13 @@ internal static class HttpClientGeneratorConstants
 
     // 默认值
     /// <summary>
-    /// 未显式配置 <c>[HttpClientApi(Timeout=…)]</c> 时的默认超时秒数。
-    /// 与 <c>Mud.HttpUtils.Attributes.HttpClientApiAttribute.DefaultTimeoutSeconds</c> 保持一致（），
-    /// 由测试 <c>HttpClientApiAttributeDefaultTimeoutTests</c> 守护一致性。
+    /// 未显式配置超时时的默认秒数。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 与 HttpClientApiAttribute.DefaultTimeoutSeconds 保持一致，由默认值一致性测试守护。
+    /// </para>
+    /// </remarks>
     public const int DefaultHttpClientTimeoutSeconds = 50;
 
     // 以下 3 个死常量已删除（全仓词边界检索确认「仅定义处命中」，属纯负债）：
@@ -182,18 +178,22 @@ internal static class HttpClientGeneratorConstants
     public const string ImplementationNamespaceSuffix = "Internal";
 
     /// <summary>
-    /// G8-06：文件下载默认缓冲区大小（字节），与 <c>DefaultHttpRequestExecutor.DownloadLargeAsync</c> 的默认值一致。
+    /// 文件下载默认缓冲区大小（字节）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 与运行库 DefaultHttpRequestExecutor 的下载默认值一致。
+    /// </para>
+    /// </remarks>
     public const int DefaultDownloadBufferSize = 81920;
 
     /// <summary>
-    /// <c>[FilePath(BufferSize = …)]</c> 的支持上界（4 MiB）。
+    /// 文件下载缓冲区的支持上界（4 MiB）。
     /// </summary>
     /// <remarks>
-    /// BufferSize 最终用于 <c>new byte[bufferSize]</c> 与
-    /// <c>new FileStream(…, bufferSize, …)</c>；特性 setter 不会被 Roslyn 实例化，
-    /// 故超大值（如 <c>int.MaxValue</c>）只能在生成器侧夹取（HTTPCLIENT036）+ 运行库侧二次夹取。
-    /// 4 MiB 已远超任何合理的文件下载缓冲（默认 80 KiB），并且小于大对象堆压力阈值。
+    /// <para>
+    /// 特性 setter 不会被 Roslyn 实例化，超大值只能在生成器侧夹取（HTTPCLIENT036）并由运行库二次夹取。
+    /// </para>
     /// </remarks>
     public const int MaxSupportedDownloadBufferSize = 4 * 1024 * 1024;
 }

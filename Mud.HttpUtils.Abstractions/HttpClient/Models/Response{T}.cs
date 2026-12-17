@@ -13,53 +13,29 @@ using System.Net.Http;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 表示 HTTP 响应的包装类型，同时提供响应内容和原始 HTTP 响应信息。
+/// 包装 HTTP 响应，同时暴露内容与原始响应信息。
 /// </summary>
-/// <typeparam name="T">响应内容的类型。</typeparam>
+/// <typeparam name="T">响应内容类型。</typeparam>
 /// <remarks>
-/// <para>
-/// 当方法返回类型为 <see cref="Response{T}"/> 时，即使响应状态码表示错误（如 4xx、5xx），
-/// 也不会抛出异常，而是将状态码和错误信息存储在 <see cref="Response{T}"/> 对象中。
-/// 这允许调用者自行决定如何处理错误响应。
-/// </para>
-/// <para>
-/// 使用 <c>AllowAnyStatusCodeAttribute</c>（定义于 Attributes 程序集）标记接口或方法时，
-/// 返回类型应使用 <see cref="Response{T}"/> 以获取完整的响应信息。
-/// </para>
-/// <para>
-/// v1.5：实现 <see cref="IApiResponse{T}"/> 协变接口（移除 sealed，二进制兼容），
-/// 允许 <see cref="Response{T}"/> 被装饰器/包装器替换。
-/// </para>
+/// 返回类型为 <see cref="Response{T}"/> 时不因 4xx/5xx 抛异常，状态码与错误内容由调用方自行判定。需读取完整响应信息时与 AllowAnyStatusCode 配合使用。
 /// </remarks>
 /// <example>
 /// <code>
 /// [AllowAnyStatusCode]
 /// [Get("/api/users/{id}")]
 /// Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
-///
-/// // 使用示例
 /// var response = await api.GetUserAsync(1);
-/// if (response.StatusCode == HttpStatusCode.OK)
-/// {
-///     var user = response.Content; // 访问反序列化的内容
-/// }
-/// else
-/// {
-///     var error = response.ErrorContent; // 访问原始错误响应内容
-/// }
+/// var user = response.StatusCode == HttpStatusCode.OK ? response.Content : null;
+/// var raw = response.ErrorContent;
 /// </code>
 /// </example>
 public class Response<T> : IApiResponse<T>
 {
-    /// <summary>
-    /// 静态只读空字典，用于显式接口实现 <see cref="IApiResponse.Headers"/> 的 null 兜底，避免每次访问分配新字典（v1.4 性能修正）。
-    /// </summary>
+    // 显式接口实现的 null 兜底：共享只读空字典，避免每次访问新建实例。
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _emptyHeaders =
         new ReadOnlyDictionary<string, IReadOnlyList<string>>(new Dictionary<string, IReadOnlyList<string>>());
 
-    /// <summary>
-    /// 构造时一次性转换并缓存的只读响应头视图（v1.3 性能修正：避免 hot path 每次访问新建字典）。
-    /// </summary>
+    // 构造时一次性转换的只读响应头视图，避免每次访问重建。
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>>? _headersView;
 
     /// <summary>

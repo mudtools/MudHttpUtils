@@ -8,19 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 标记：已通过 <c>AddHttpResponseCache(...)</c> 显式注册 <see cref="IHttpResponseCache"/>。
+/// 标记已显式注册 <see cref="IHttpResponseCache"/>。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 响应缓存容量存在两个入口（均为 <c>TryAddSingleton</c>，<b>先注册者生效</b>）：
-/// <list type="number">
-/// <item><description><c>AddHttpResponseCache(maxCacheSize, cleanupIntervalSeconds)</c>；</description></item>
-/// <item><description>配置节 <c>MudHttpClients:ResponseCache</c>（由 <c>AddMudHttpClient</c> 的工厂读取）。</description></item>
-/// </list>
-/// </para>
-/// <para>
-/// 本标记用于在两者同时配置时给出启动期警告，避免「配置被静默忽略」。
-/// </para>
+/// 两个注册入口均为先注册者生效：显式注册 API 与配置节 MudHttpClients:ResponseCache。
+/// 本标记用于两者同时配置时给出启动期警告，避免配置被静默忽略。
 /// </remarks>
 internal sealed class ExplicitResponseCacheRegistration
 {

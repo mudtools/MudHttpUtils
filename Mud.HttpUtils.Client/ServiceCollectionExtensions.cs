@@ -47,7 +47,7 @@ public static class HttpClientServiceCollectionExtensions
     /// 为命名客户端自动接线连接期 SSRF 校验 primary handler。
     /// </summary>
     /// <remarks>
-    /// <para>决策发生在 <b>handler 管道构建期</b>（每次管道重建，默认 2 分钟），与
+    /// <para>决策发生在 handler 管道构建期（每次管道重建，默认 2 分钟），与
     /// <see cref="CreateEnhancedClient"/> 同源口径：客户端配置节
     /// （<c>MudHttpClients:Clients:&lt;name&gt;.AllowCustomBaseUrls</c>）优先，其次编程式基线
     /// <see cref="EnhancedHttpClientOptions"/>（默认 false = 严格）。配置热更新随管道重建生效。</para>
@@ -218,7 +218,7 @@ public static class HttpClientServiceCollectionExtensions
     /// 如需放行特定网段（如本地调试的 localhost），请自行注册 <see cref="IIpAddressPolicy"/> 替换。
     /// </summary>
     /// <remarks>
-    /// 本方法仅注册策略，不改变任何 HttpClient 行为。如需<b>连接期校验</b>（在建立 TCP 连接时对实际建连 IP 执行准入校验，
+    /// 本方法仅注册策略，不改变任何 HttpClient 行为。如需连接期校验（在建立 TCP 连接时对实际建连 IP 执行准入校验，
     /// 根治 DNS rebinding TOCTOU），请在 <see cref="IHttpClientBuilder"/> 上继续调用
     /// <c>AddMudHttpClientSsrfProtection(IHttpClientBuilder)</c>（net6.0+）。
     /// </remarks>
@@ -368,27 +368,18 @@ public static class HttpClientServiceCollectionExtensions
         services.TryAddSingleton<IUrlParameterFormatter, DefaultUrlParameterFormatter>();
         services.TryAddSingleton<IUrlParameterKeyFormatter, CamelCaseUrlParameterKeyFormatter>();
 
-        // B4：挂接 AppManagerDiagnostics 诊断出口，使订阅者异常可被 ILogger 记录。
-        // AM2-14：接线改为可注销（owner 判定）—— 进程级静态槽在多容器下会互相覆盖，
-        // 先释放的容器绝不能清掉仍在运行的容器的日志出口。
+        // 挂接 AppManagerDiagnostics 诊断出口，使订阅者异常可被 ILogger 记录。
+        // 接线按 owner 语义注销：先释放的容器不得清掉仍在运行的容器的日志出口。
         services.TryAddSingleton<AppManagerDiagnosticsWiring>(sp =>
         new AppManagerDiagnosticsWiring(sp.GetService<ILogger<DefaultAppManager<IMudAppContext>>>()));
     }
 
     /// <summary>
-    /// 把 <see cref="AppManagerDiagnostics"/> 的进程级静态出口接线到 <c>ILogger</c>，并在容器释放时按
-    /// <b>所有者判定</b>注销（<b>AM2-14</b>）。
+    /// 把 <see cref="AppManagerDiagnostics"/> 的进程级静态出口接线到 <c>ILogger</c>，容器释放时注销。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <see cref="AppManagerDiagnostics"/> 位于 <c>Abstractions</c>（无日志依赖），其槽位是 <c>static</c>。
-    /// 多容器（多宿主 / 并行测试）场景下后接线者会覆盖先接线者，且容器释放后仍持有已死容器的
-    /// <c>ILogger</c>（它会继续向已释放的日志管道写日志）。
-    /// </para>
-    /// <para>
-    /// 因此接线时登记 <c>owner = this</c>，释放时仅当自己仍是 owner 才清空 —— 被接管的一方释放时为空操作，
-    /// 存活容器的出口不受影响。
-    /// </para>
+    /// 静态槽位在多容器场景会互相覆盖：接线时登记 owner，释放时仅当自身仍是 owner 才清空，
+    /// 避免已释放容器清掉存活容器的日志出口。
     /// </remarks>
     internal sealed class AppManagerDiagnosticsWiring : IDisposable
     {
@@ -615,26 +606,10 @@ public static class HttpClientServiceCollectionExtensions
     /// </summary>
     /// <param name="services">服务集合。</param>
     /// <remarks>
-    /// <para>NET6+：使用 <c>TokenRefreshHostedService</c>（基于 BackgroundService）。</para>
-    /// <para>netstandard2.0：使用 <see cref="TokenRefreshBackgroundService"/>（基于 Timer）。</para>
-    /// <para>
-    /// NET6+ 中，先注册为单例，再通过工厂委托分别注册为 <see cref="Microsoft.Extensions.Hosting.IHostedService"/> 和
-    /// <see cref="ITokenRefreshBackgroundService"/>，确保两个接口解析到同一实例。
-    /// 此前仅注册为 IHostedService，导致无法通过 ITokenRefreshBackgroundService 直接注入，
-    /// 消费方不得不使用 <c>GetServices&lt;IHostedService&gt;().OfType&lt;ITokenRefreshBackgroundService&gt;()</c> 变通方案。
-    /// </para>
-    /// <para>
-    /// <b>B4 修复（幂等）</b>：以「具体实现类型是否已注册」作为守卫判据，重复调用本方法只生效一次。
-    /// 此前使用 <c>AddSingleton</c> + <c>AddHostedService(工厂委托)</c> 均为非幂等注册，
-    /// 多产品线各调用一次 <see cref="AddTokenRefreshBackgroundService(IServiceCollection, Action{TokenRefreshBackgroundOptions}?)"/>
-    /// 会把同一个 <c>TokenRefreshHostedService</c> 注册为<b>多个</b> <c>IHostedService</c>，
-    /// 宿主对同一实例重复 StartAsync ⇒ 多个刷新循环并发运行。
-    /// </para>
-    /// <para>
-    /// 守卫必须落在「具体实现类型」上而非 <c>IHostedService</c> 上：后者无法区分"本服务"与宿主/其它组件注册的托管服务；
-    /// 且守卫后仍以工厂委托解析同一单例，保持 <c>IHostedService</c> 与 <c>ITokenRefreshBackgroundService</c>
-    /// 解析到同一实例的既有不变量。
-    /// </para>
+    /// 幂等：以具体实现类型是否已注册作为守卫。NET6+ 使用 <c>TokenRefreshHostedService</c>（BackgroundService），
+    /// netstandard2.0 使用 <see cref="TokenRefreshBackgroundService"/>（Timer）。
+    /// <see cref="Microsoft.Extensions.Hosting.IHostedService"/> 与 <see cref="ITokenRefreshBackgroundService"/>
+    /// 必须解析到同一实例，守卫因此落在具体实现类型上。
     /// </remarks>
     private static void RegisterTokenRefreshService(IServiceCollection services)
     {
@@ -650,8 +625,7 @@ public static class HttpClientServiceCollectionExtensions
         // 同时暴露为 ITokenRefreshBackgroundService，供消费方直接注入
         services.AddSingleton<ITokenRefreshBackgroundService>(sp => sp.GetRequiredService<TokenRefreshHostedService>());
 #else
-// B4：netstandard2.0 分支此前为 AddSingleton<TService, TImpl>（同样非幂等，枚举 IEnumerable 时会产生多个 Timer 实例）。
-// 改为「具体类型单例 + 接口工厂委托」，既幂等又保证接口与具体类型解析到同一实例。
+// 幂等守卫：具体类型已注册则跳过，避免枚举 IEnumerable 时产生多个 Timer 实例。
  if (services.Any(d => d.ServiceType == typeof(TokenRefreshBackgroundService)))
  return;
 
@@ -718,36 +692,16 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 注册默认的敏感数据掩码器到依赖注入容器。
+    /// 注册默认的敏感数据掩码器（AOT 安全）。
     /// </summary>
     /// <param name="services">服务集合。</param>
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException">当 <paramref name="services"/> 为 <c>null</c> 时抛出。</exception>
     /// <remarks>
-    /// 此方法注册 <see cref="AotSafeSensitiveDataMasker"/> 作为默认的敏感数据掩码器实现（AOT 安全）。
-    /// 敏感数据掩码器用于在日志记录和错误消息中隐藏敏感信息（如密码、令牌、密钥等）。
-    /// <para>
-    /// <b>Native AOT 注意</b>：<see cref="AotSafeSensitiveDataMasker"/> 使用编译期字典式注册，
-    /// 消费方须通过 <c>Register&lt;T&gt;</c> 方法注册需要脱敏的 DTO 类型。
-    /// 未注册的类型将返回 <c>[TypeName]</c> 而非真正脱敏。
-    /// 如需使用反射遍历属性的原有行为（非 AOT 场景），请使用
+    /// 注册 <see cref="AotSafeSensitiveDataMasker"/>：脱敏目标须在启动期通过 <c>Register&lt;T&gt;</c> 声明，
+    /// 未声明的类型输出 <c>[TypeName]</c>。需要反射遍历属性的非 AOT 场景请改用
     /// <c>AddSensitiveDataMasker&lt;DefaultSensitiveDataMasker&gt;()</c>。
-    /// </para>
     /// </remarks>
-    /// <example>
-    /// <code>
-    /// // 注册 AOT 安全的默认敏感数据掩码器
-    /// services.AddSensitiveDataMasker();
-    ///
-    /// // 注册后配置脱敏规则
-    /// services.AddSingleton&lt;ISensitiveDataMasker&gt;(sp =>
-    /// {
-    /// var masker = new AotSafeSensitiveDataMasker();
-    /// masker.Register&lt;UserDto&gt;(obj => /* ... */);
-    /// return masker;
-    /// });
-    /// </code>
-    /// </example>
     public static IServiceCollection AddSensitiveDataMasker(
     this IServiceCollection services)
     {
@@ -827,7 +781,7 @@ public static class HttpClientServiceCollectionExtensions
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException">当 <paramref name="services"/> 为 <c>null</c> 时抛出。</exception>
     /// <remarks>
-    /// 防重放收益依赖<b>服务端</b>实现 nonce 去重与时间窗校验；本提供者不保存任何 nonce 状态。
+    /// 防重放收益依赖服务端实现 nonce 去重与时间窗校验；本提供者不保存任何 nonce 状态。
     /// </remarks>
     public static IServiceCollection AddHmacSignatureProvider(
     this IServiceCollection services,
@@ -1020,21 +974,13 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 注册宿主的 <see cref="IAppScopeSwitcher"/> 实现，并以<b>同一实例</b>暴露
-    /// <see cref="IAppContextHolder"/> 与 <see cref="IAppScopeSwitcher"/> 两个契约（AM2-13）。
+    /// 注册宿主的 <see cref="IAppScopeSwitcher"/> 实现，并以同一实例提供
+    /// <see cref="IAppContextHolder"/> 与 <see cref="IAppScopeSwitcher"/> 两个契约。
     /// </summary>
     /// <typeparam name="TSwitcher">切换器实现类型（须为无状态/单例语义）。</typeparam>
     /// <remarks>
-    /// <para>
-    /// <b>唯一真实缺口</b>：宿主实现 <see cref="IAppScopeSwitcher"/> 后，只能按具体类型或
-    /// <see cref="IAppContextHolder"/> 解析，<b>无法按该契约解析</b>（<c>IAppScopeSwitcher</c> 从未被注册）。
-    /// 注册顺序问题已由 G7 的 <see cref="DelegatingAppContextHolder"/> 治本，本方法不再重复解决。
-    /// </para>
-    /// <para>
-    /// <b>为什么必须"同一实例"</b>：若 <see cref="IAppContextHolder"/> 与 <see cref="IAppScopeSwitcher"/>
-    /// 各解析出一个实例，就会出现"两个 <see cref="AsyncLocal{T}"/> 互不可见"—— 这正是 G7 治过的病，
-    /// 不能在这里重新种回来。故两处都转发到同一个 <typeparamref name="TSwitcher"/> 单例。
-    /// </para>
+    /// 两个契约必须解析到同一实例，否则会出现两个互不可见的 <see cref="AsyncLocal{T}"/>。
+    /// 注册顺序不变量由 <see cref="DelegatingAppContextHolder"/> 统一处理。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <returns>服务集合（链式调用）。</returns>
@@ -1052,19 +998,12 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 注册默认的应用上下文持有器（<b>委托式适配器</b><see cref="DelegatingAppContextHolder"/>，单例）。
+    /// 注册默认的应用上下文持有器（委托式适配器，单例）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 多应用（多租户）场景下必须注册：<c>DefaultHttpRequestExecutor</c> 依赖它才能解析当前应用的
-    /// AppKey 并启用 per-app 弹性策略；生成的 API 客户端实现类也需要它才能切换应用上下文。
-    /// </para>
-    /// <para>
-    /// <b>G7（F3/G8-A 顺序不变量的治本项）</b>：注册的是<b>委托式适配器</b>而非具体持有器类型。
-    /// 适配器在首次访问时解析容器中<b>最后注册的其它 <see cref="IAppContextHolder"/></b> 并转发
-    /// <see cref="IAppContextHolder.Current"/>（get）/ <c>SwitchTo</c> / <c>BeginScope</c>；
-    /// 无其它实现时回退为内部的 <see cref="AsyncLocalAppContextSwitcher"/>（单应用零配置行为不变）。
-    /// </para>
+    /// 多应用场景必须注册：请求执行器据此解析当前应用 AppKey 以启用 per-app 弹性策略。
+    /// 适配器在首次访问时转发容器中最后注册的其它 <see cref="IAppContextHolder"/>；
+    /// 无其它实现时回退 <see cref="AsyncLocalAppContextSwitcher"/>。
     /// </remarks>
     public static IServiceCollection AddMudHttpAppContextHolder(this IServiceCollection services)
     {
@@ -1076,23 +1015,12 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 注册 URL 验证器到 DI 容器。
+    /// 注册默认 URL 验证器（<see cref="DefaultUrlValidator"/>）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 注册后，<see cref="EnhancedHttpClient"/> 的三条校验路径（绝对 URL、相对 URL 的 BaseAddress、
-    /// 重定向逐跳复验）都经 <see cref="EnhancedHttpClientOptions.UrlValidator"/> 调用该实现。
-    /// 未注册时回落 <see cref="UrlValidator"/> 静态门面（进程级策略），行为与历史一致。
-    /// </para>
-    /// <para>
-    /// <b>AM2-02 勘误</b>：此前本文档声称"<see cref="UrlValidator"/> 静态方法的调用将被转发到 DI 实例"，
-    /// 该转发<b>从未实现</b>，宿主注册的自定义实现被静默忽略。现由
-    /// <c>CreateEnhancedClient</c> 从容器回填 <see cref="EnhancedHttpClientOptions.UrlValidator"/> 真正接入。
-    /// </para>
-    /// <para>
-    /// 若需临时恢复 3.1.0 及之前的行为（自定义实现不生效），<b>移除本方法或自定义实现的注册</b>即可 ——
-    /// DI 会回退到 <see cref="DefaultUrlValidator"/> 或直接回落到静态门面，语义精确，不需要额外开关。
-    /// </para>
+    /// 注册后 <see cref="EnhancedHttpClient"/> 的三条校验路径（绝对 URL、相对 URL 的 BaseAddress、
+    /// 重定向逐跳复验）均经 <see cref="EnhancedHttpClientOptions.UrlValidator"/> 调用该实现；
+    /// 未注册时回落进程级静态策略。<c>TryAdd</c> 语义：不覆盖宿主已注册的自定义实现。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <returns>服务集合（链式调用）。</returns>
@@ -1106,15 +1034,9 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// 统一注册默认 <see cref="IUrlValidator"/>（单一注册口径，CR-01）。
+    /// 统一注册默认 <see cref="IUrlValidator"/>（单一注册口径）。
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// 此前 <see cref="AddMudHttpUrlValidator"/> 与基础设施装配各有一处
-    /// <c>TryAddSingleton&lt;IUrlValidator, DefaultUrlValidator&gt;()</c>，两处口径可能漂移。
-    /// 现收敛到本 helper，两处均调用；<c>TryAdd</c> 保证幂等且不覆盖宿主已注册的自定义实现。
-    /// </para>
-    /// </remarks>
+    /// <remarks><c>TryAdd</c> 保证幂等，且不覆盖宿主已注册的自定义实现。</remarks>
     private static void RegisterDefaultUrlValidator(IServiceCollection services)
     {
         services.TryAddSingleton<IUrlValidator, DefaultUrlValidator>();
@@ -1225,22 +1147,13 @@ public static class HttpClientServiceCollectionExtensions
     /// 配置格式示例（appsettings.json）：
     /// <code>
     /// {
-    /// "MudHttpClients": {
-    /// "DefaultClientName": "user-api",
-    /// "Clients": {
-    /// "user-api": {
-    /// "BaseAddress": "https://user-api.example.com",
-    /// "TimeoutSeconds": 30,
-    /// "DefaultHeaders": { "X-Api-Version": "v1" },
-    /// "AllowCustomBaseUrls": false
-    /// },
-    /// "order-api": {
-    /// "BaseAddress": "https://order-api.example.com",
-    /// "TimeoutSeconds": 60,
-    /// "AllowCustomBaseUrls": true
-    /// }
-    /// }
-    /// }
+    ///   "MudHttpClients": {
+    ///     "DefaultClientName": "user-api",
+    ///     "Clients": {
+    ///       "user-api": { "BaseAddress": "https://user-api.example.com", "TimeoutSeconds": 30 },
+    ///       "order-api": { "BaseAddress": "https://order-api.example.com", "AllowCustomBaseUrls": true }
+    ///     }
+    ///   }
     /// }
     /// </code>
     /// </remarks>
@@ -1292,16 +1205,8 @@ public static class HttpClientServiceCollectionExtensions
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 或 <paramref name="configure"/> 为 null 时抛出。</exception>
     /// <remarks>
-    /// <para>
-    /// Native AOT 场景的推荐入口：多处 <c>RequiresUnreferencedCode</c> /
-    /// <c>RequiresDynamicCode</c> 的 <c>Justification</c> 文本已引用本重载作为 AOT 替代路径
-    /// （此前该重载并不存在，属文档与实现不符）。
-    /// </para>
-    /// <para>
-    /// 注意：编程式委托不产生 <c>ConfigurationChangeTokenSource</c>，因此
-    /// <see cref="MudHttpClientApplicationOptions"/> 的**后续**热更新不生效（首值即终值）。
-    /// 需要配置热更新请改用 <see cref="AddMudHttpClientsFromConfiguration"/>。
-    /// </para>
+    /// Native AOT 推荐入口：不产生 <c>ConfigurationChangeTokenSource</c>，选项的后续热更新不生效
+    /// （首值即终值）。需要热更新请改用 <see cref="AddMudHttpClientsFromConfiguration"/>。
     /// </remarks>
     public static IServiceCollection AddMudHttpClients(
     this IServiceCollection services,
@@ -1324,24 +1229,16 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// G9：注册"由 <see cref="IAppManager{TAppContext}"/> 派生"的令牌管理器注册表 ——
-    /// 解析键（tokenManagerKey）时按<b>当前应用上下文的 AppKey</b> 定位应用，再由应用上下文解析令牌管理器。
+    /// 注册由 <see cref="IAppManager{TAppContext}"/> 派生的令牌管理器注册表：
+    /// 按当前应用上下文的 AppKey 定位应用，再由应用上下文解析令牌管理器。
     /// </summary>
     /// <typeparam name="TAppContext">应用上下文类型。</typeparam>
     /// <param name="services">服务集合。</param>
     /// <returns>服务集合（链式调用）。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> 为 null。</exception>
     /// <remarks>
-    /// <para>
-    /// 上游已有 <see cref="ITokenManagerRegistry"/> 与 <see cref="DelegateTokenManagerRegistry"/>；
-    /// 缺的正是这条"从 AppManager 派生"的接线助手（此前各下游只能各自内嵌一个私有注册表实现，
-    /// 且多为单槽 ⇒ 新增独立令牌类型时 <c>Resolve</c> 返回 null，errcode 自愈静默失效）。
-    /// </para>
-    /// <para>
-    /// 解析结果为 <c>null</c> 时调用方应保持既有回落（不抛异常）：无当前应用上下文、
-    /// 应用未注册或该应用不提供该令牌类型均返回 <c>null</c>。
-    /// </para>
-    /// <para>内部以 <see cref="AddTokenManagerRegistry"/>（<c>TryAdd</c>）注册，与宿主自定义注册表共存。</para>
+    /// 解析结果为 <c>null</c> 时调用方应保持既有回落、不抛异常：无当前应用上下文、应用未注册、
+    /// 该应用不提供该令牌类型均返回 <c>null</c>。内部以 <c>TryAdd</c> 注册，与宿主自定义注册表共存。
     /// </remarks>
     public static IServiceCollection AddAppScopedTokenManagerRegistry<TAppContext>(
     this IServiceCollection services)
@@ -1374,23 +1271,11 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// F3：显式注册多客户端的<b>共用基础设施</b>与逐客户端注册逻辑
-    /// （配置入口 / 委托入口共用，保证两条路径行为一致）。
+    /// 注册多客户端的共用基础设施与逐客户端注册逻辑（配置入口与委托入口共用，保证行为一致）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>为何公开（F3）</b>：此前本方法为 <c>private</c>，仅由
-    /// <c>AddMudHttpClientsFromConfiguration</c> / <c>AddMudHttpClients</c> 内部调用。
-    /// 消费方若需在"注册自定义服务"之前先行建立框架基础设施，此前<b>只能依赖调用顺序</b>这一隐性契约。
-    /// </para>
-    /// <para>
-    /// <b><c>TryAdd</c> 语义（务必阅读）</b>：本方法内的服务均通过 <c>TryAdd*</c> 注册 ——
-    /// <b>"先注册者胜"，不会覆盖消费方已显式注册的实现</b>。本方法<b>不</b>把该语义反转为"后注册者胜"
-    /// （那会静默覆盖消费方的有意注册）。推荐调用序：① 消费方自定义实现 → ② 本方法 → ③ 命名客户端注册。
-    /// </para>
-    /// <para>
-    /// 幂等：内部注册全部为 <c>TryAdd</c>，多次调用不会叠加重复注册。
-    /// </para>
+    /// 内部注册全部为 <c>TryAdd*</c>：先注册者胜，不覆盖消费方已显式注册的实现，多次调用幂等。
+    /// 推荐调用序：自定义实现 → 本方法 → 命名客户端注册。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="options">多客户端选项快照。</param>
@@ -1405,7 +1290,7 @@ public static class HttpClientServiceCollectionExtensions
         if (options == null)
             throw new ArgumentNullException(nameof(options));
 
-        // A1 修复：配置入口即隐式声明"多应用/多租户"意图，自动补齐上下文持有器，
+        // 配置入口即隐式声明"多应用"意图：自动补齐上下文持有器，
         // 避免 per-app 能力因缺少一次 AddCurrentUserContext 调用而静默失效。
         services.AddMudHttpAppContextHolder();
 
@@ -1432,15 +1317,10 @@ public static class HttpClientServiceCollectionExtensions
         services.TryAddSingleton<EnhancedHttpClientFactoryChangeNotifier>();
 #endif
 
-        // C4-P2：注册 URL 验证器到 DI（CR-01：与 AddMudHttpUrlValidator 共用单一注册口径）。
+        // 注册 URL 验证器（与 AddMudHttpUrlValidator 共用单一注册口径）。
         RegisterDefaultUrlValidator(services);
 
-        // 自动配置全局域名白名单（种子值）。
-        // G6：由"整体替换"改为**并集**——此前用 ConfigureAllowedDomains（进程级整体替换，并清空运行期桶），
-        // 多产品线/多宿主各自注册时**后者清空前者**，SSRF 放行静默丢失。
-        // 改为逐项 AddAllowedDomain（仅写运行期桶、不清理既有项）⇒ 多次注册为并集、且幂等。
-        // ⚠️ 能力收窄（必须文档化）：SetConfigurationDomains 是 internal，消费方可用的完全替换入口只剩
-        // UrlValidator.ConfigureAllowedDomains —— "通过配置删除某个域名"不再有公开的增量式路径。
+        // 白名单种子按并集写入运行期桶：多次注册互不清空，且幂等。
         if (options.AllowedDomains.Count > 0)
         {
             foreach (var domain in options.AllowedDomains)
@@ -1461,10 +1341,8 @@ public static class HttpClientServiceCollectionExtensions
             var clientName = kvp.Key;
             var clientOptions = kvp.Value;
 
-            // 原实现在缺少 BaseAddress 时直接 continue，导致该客户端的
-            // TimeoutSeconds / DefaultHeaders / AllowCustomBaseUrls / AppKey 全部静默丢弃
-            // （仅由 IPostConfigureOptions 记一条 Warning）。现在仍注册客户端，仅不设置 BaseAddress：
-            // 超时与默认头照常生效；相对 URL 请求仍会按 HttpClient 语义失败并给出明确异常。
+            // 缺少 BaseAddress 时仍注册客户端（仅不设置 BaseAddress）：超时与默认头照常生效，
+            // 相对 URL 请求会以明确异常失败，而不是静默丢弃该客户端的全部选项。
             var hasBaseAddress = !string.IsNullOrWhiteSpace(clientOptions.BaseAddress);
             var baseAddress = hasBaseAddress ? new Uri(clientOptions.BaseAddress!) : null;
 
@@ -1562,27 +1440,10 @@ public static class HttpClientServiceCollectionExtensions
     /// 注册 <see cref="StandardOAuth2TokenManager"/> 及其专用命名 <see cref="HttpClient"/>（安全默认接线）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>为何需要本入口</b>：此前库内无 <see cref="StandardOAuth2TokenManager"/> 的注册入口，
-    /// 宿主只能自建 <see cref="HttpClient"/> 并手工 new 出管理器 —— 绕过了库的 SSRF 保护，
-    /// 且极易忘记"禁用自动重定向"（<c>client_secret</c> 位于 Basic 头，会随 30x 外发到第三方）。
-    /// </para>
-    /// <para><b>默认行为（安全但不收紧）</b>：</para>
-    /// <list type="bullet">
-    /// <item><description>端点校验与 2.0.x <b>逐字节一致</b>（默认放行私网 HTTPS）—— 内部 IdP 零影响。</description></item>
-    /// <item><description>强制 <c>AllowAutoRedirect = false</c>（<b>默认即生效</b>，防凭据随重定向外发）。</description></item>
-    /// <item><description><b>不</b>挂载 <see cref="TokenRecoveryDelegatingHandler"/>：令牌端点的 401 不应进入恢复链路（架构不变式 I2）。</description></item>
-    /// <item><description>启动期强制校验选项（<see cref="OAuth2OptionsStartupValidator"/>，fail-fast）。</description></item>
-    /// </list>
-    /// <para>
-    /// <b>可选收紧</b>：设置 <see cref="OAuth2Options.RestrictOAuth2EndpointsToPublicAddresses"/> = <c>true</c>
-    /// 后额外安装连接期 IP 准入处理器（阻断 DNS 重绑定）。<b>仅在端点确为公网公共服务时开启</b>，
-    /// 否则会直接打断内网 IdP。
-    /// </para>
-    /// <para>
-    /// <b>与本方法的关系</b>：内部复用 <see cref="AddMudHttpOAuth2"/> 完成"配置 + 后置配置 + 校验器"接线，
-    /// 不重复实现（避免两处口径分裂）。所有注册均用 <c>TryAdd*</c>，宿主既有注册优先。
-    /// </para>
+    /// 默认放行私网 HTTPS 端点（兼容内部 IdP），强制 <c>AllowAutoRedirect = false</c>（Basic 头中的
+    /// <c>client_secret</c> 不得随 30x 外发），不挂载恢复处理器（令牌端点的 401 不进入恢复链路），
+    /// 并在启动期校验选项。端点确为公网服务时可将
+    /// <see cref="OAuth2Options.RestrictOAuth2EndpointsToPublicAddresses"/> 置为 <c>true</c> 以阻断 DNS 重绑定。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="configureOptions">配置 OAuth2 选项的委托（可选；AOT 友好，不使用 IConfiguration 绑定）。</param>
@@ -1621,18 +1482,18 @@ public static class HttpClientServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>默认</b>：普通 <see cref="HttpClientHandler"/> + <c>AllowAutoRedirect = false</c>。
-    /// 刻意<b>不</b>默认安装 <c>SsrfSafeSocketsHttpHandler</c> —— 其依赖的
-    /// <see cref="DefaultIpAddressPolicy"/> 为 <b>fail-closed（拒绝私网/回环/链路本地）</b>，
+    /// 默认：普通 <see cref="HttpClientHandler"/> + <c>AllowAutoRedirect = false</c>。
+    /// 刻意不默认安装 <c>SsrfSafeSocketsHttpHandler</c> —— 其依赖的
+    /// <see cref="DefaultIpAddressPolicy"/> 为 fail-closed（拒绝私网/回环/链路本地），
     /// 默认安装会直接打断内网 IdP。
     /// </para>
     /// <para>
-    /// <b>收紧时</b>（<see cref="OAuth2Options.RestrictOAuth2EndpointsToPublicAddresses"/> = <c>true</c>）：
+    /// 收紧时（<see cref="OAuth2Options.RestrictOAuth2EndpointsToPublicAddresses"/> = <c>true</c>）：
     /// 安装 <c>SsrfSafeSocketsHttpHandler</c> 以获得连接期 IP 准入（防 DNS 重绑定）；
     /// 该处理器为 <c>#if NET6_0_OR_GREATER</c> 门控，ns2.0 上退化为普通处理器（仅字符串校验生效）。
     /// </para>
     /// <para>
-    /// <b>超时策略（实施期记录）</b>：刻意<b>不</b>设置 <c>Timeout = Timeout.InfiniteTimeSpan</c> ——
+    /// 超时策略（实施期记录）：刻意不设置 <c>Timeout = Timeout.InfiniteTimeSpan</c> ——
     /// <see cref="StandardOAuth2TokenManager"/> 自身不创建超时 CTS（仅透传调用方 CT），
     /// 关闭框架级超时会让"后台刷新 + 无取消令牌"路径失去唯一的时间上界。
     /// 需要定制超时的宿主可在命名客户端上自行设置。
@@ -1729,22 +1590,22 @@ public static class HttpClientServiceCollectionExtensions
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, byte> UserTokenCacheWarningsEmitted = new();
 
     /// <summary>
-    /// 用户令牌管理器回退到<b>明文缓存</b>时的显式告警。
+    /// 用户令牌管理器回退到明文缓存时的显式告警。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>问题</b>：未注入 <c>IEncryptionProvider</c> 时用户令牌静默以明文驻留内存，且无任何日志；
-    /// 宿主即使注册了加密器，若其管理器的<b>公共</b>构造函数不接受 <c>IEncryptionProvider</c>，
+    /// 问题：未注入 <c>IEncryptionProvider</c> 时用户令牌静默以明文驻留内存，且无任何日志；
+    /// 宿主即使注册了加密器，若其管理器的公共构造函数不接受 <c>IEncryptionProvider</c>，
     /// 容器也无法注入（基类的加密构造函数为 <c>protected</c>，仅派生类可转发）⇒ 加密"看似启用实则未生效"。
     /// </para>
     /// <para>
-    /// <b>实现取舍</b>：以<b>实例状态</b>（<see cref="UserTokenManagerBase.UsesEncryptedCache"/>）判定，
+    /// 实现取舍：以实例状态（<see cref="UserTokenManagerBase.UsesEncryptedCache"/>）判定，
     /// 而非反射构造函数签名 —— 后者在 AOT / 裁剪下需额外的 <c>DynamicallyAccessedMembers</c> 标注链，
     /// 且会产生"能接收但未注册"之类的误报。实例状态判定零误报且无反射。
     /// </para>
     /// <para>
-    /// <b>自动启用说明</b>：只要派生管理器的公共构造函数接受 <c>IEncryptionProvider</c>，
-    /// 容器的默认构造选择<b>本就会</b>注入它（基类已提供 <c>protected</c> 三元构造函数转发入口），
+    /// 自动启用说明：只要派生管理器的公共构造函数接受 <c>IEncryptionProvider</c>，
+    /// 容器的默认构造选择本就会注入它（基类已提供 <c>protected</c> 三元构造函数转发入口），
     /// 故本方法只负责诊断，不改变激活路径（避免引入 <c>ActivatorUtilities</c> 带来的裁剪风险）。
     /// </para>
     /// </remarks>
@@ -1868,40 +1729,12 @@ public static class HttpClientServiceCollectionExtensions
     }
 
     /// <summary>
-    /// <see cref="ITokenCache{T}"/> 的 DI 回退注册（<b>ITokenStore 自动桥接</b>，消除"手动桥接"暗门）。
+    /// 注册 <see cref="ITokenCache{T}"/> 的 DI 回退（<see cref="ITokenStore"/> 自动桥接）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>装配语义（评审修订，2026-10-13）</b>：<c>AddMudHttpTokenManager&lt;T&gt;</c> 只注册管理器本身，
-    /// 缓存经构造注入 <see cref="ITokenCache{T}"/>（<c>TokenManagerBase</c> 的缓存构造函数）——
-    /// 因此自动桥接的落点是 <b>DI 回退注册</b>，而非"装配链内部包装"。
-    /// </para>
-    /// <para>
-    /// <b>解析期决策（TryAdd 保证显式注册优先、与顺序无关）</b>：
-    /// <list type="number">
-    /// <item><description>宿主显式注册 <see cref="ITokenCache{T}"/> → 本回退不生效（显式优先，行为不变）；</description></item>
-    /// <item><description>未显式注册缓存但注册了 store
-    /// （<see cref="ITokenStore"/> / <see cref="IEncryptedTokenStore"/> → 租户维度，
-    /// <see cref="IUserTokenStore"/> → 用户维度）→ 用既有便捷工厂
-    /// <c>TokenStoreBackedTokenCache&lt;T&gt;.CreateForCredentialToken / CreateForUserTokenInfo</c> 自动桥接；</description></item>
-    /// <item><description>两者皆无 → 维持现状语义：租户维度给 <c>ConcurrentDictionaryTokenCache</c>、
-    /// 用户维度给 <c>MemoryCacheTokenCache</c>（有 <c>IEncryptionProvider</c> 时按
-    /// <c>UserTokenManagerBase</c> 内建口径包 <c>EncryptedTokenCache</c>），
-    /// 与管理器"内建内存缓存"行为一致。</description></item>
-    /// </list>
-    /// </para>
-    /// <para>
-    /// <b>生命周期 = Transient（实施修正，与评审修订的 TryAddSingleton 的差异）</b>：
-    /// <see cref="ITokenCache{T}"/> 的缓存键为作用域键（<c>ScopeKeyBuilder</c>），<b>不含管理器身份</b> ——
-    /// 若以 Singleton 产出单个共享实例，多个令牌管理器会共写同一键（如 <c>"default"</c>），
-    /// 造成跨管理器令牌串扰（安全问题）。Transient 使<b>每个管理器实例持各自缓存</b>，
-    /// 与"内建缓存"的隔离语义一致；store 侧的键命名空间由 storeKeyMapper / 各自 store 负责
-    /// （与手动桥接路径的既有约定相同）。
-    /// </para>
-    /// <para>
-    /// 自动桥接仅作用于<b>经构造注入</b> <see cref="ITokenCache{T}"/> 的管理器；
-    /// 使用内建缓存（公共构造函数不接受缓存）的管理器不会消费本回退。
-    /// </para>
+    /// 生命周期必须为 Transient：缓存键是作用域键而非管理器身份，共享单例会跨管理器串写同一键。
+    /// <c>TryAdd</c> 保证宿主显式注册优先；解析顺序为显式缓存 → store 自动桥接 → 内建内存缓存。
+    /// 仅管理器的缓存构造注入会消费本回退，使用内建缓存的管理器不受影响。
     /// </remarks>
     private static void TryAddTokenCacheStoreFallback(this IServiceCollection services)
     {
@@ -2094,27 +1927,10 @@ public static class HttpClientServiceCollectionExtensions
     /// 合并到全局 <see cref="JsonSerializerOptions"/> 中。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 此扩展方法封装了 <c>services.Configure&lt;JsonSerializerOptions&gt;(o =&gt; o.TypeInfoResolver = JsonTypeInfoResolver.Combine(o.TypeInfoResolver, context))</c>，
-    /// 避免每个消费方手写 Combine 逻辑。
-    /// </para>
-    /// <para>
-    /// 库内置 <see cref="HttpContentSerializerFactory"/> 会自动读取 <c>IOptions&lt;JsonSerializerOptions&gt;</c>
-    /// 中的 <c>TypeInfoResolver</c>，并与库内置 <c>MudHttpJsonContext.Default</c> 合并。
-    /// </para>
-    /// <para>
-    /// 亦可使用 <see cref="AddMudHttpContentSerializer"/> 直接注册带 context 的 <see cref="IHttpContentSerializer"/>，
-    /// 无需经过 <c>IOptions&lt;JsonSerializerOptions&gt;</c> 间接配置。
-    /// </para>
-    /// <para>
-    /// <b>多目标框架守卫</b>：<see cref="System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver"/> 仅在 .NET 8+ 存在。
-    /// 消费方调用此方法时须用 <c>#if NET8_0_OR_GREATER</c> 包裹：
-    /// <code>
-    /// #if NET8_0_OR_GREATER
-    /// services.AddMudHttpClientJsonContext(FeishuJsonContext.Default);
-    /// #endif
-    /// </code>
-    /// </para>
+    /// 把 context 合并进 <see cref="JsonSerializerOptions"/> 的 <c>TypeInfoResolver</c>；
+    /// <see cref="HttpContentSerializerFactory"/> 读取该选项时再与库内置 <c>MudHttpJsonContext.Default</c> 合并。
+    /// 需要绕过 <see cref="JsonSerializerOptions"/> 直接注册序列化器时改用 <see cref="AddMudHttpContentSerializer"/>。
+    /// 仅 .NET 8+ 可用，调用处须用 <c>#if NET8_0_OR_GREATER</c> 包裹。
     /// </remarks>
     /// <param name="services">服务集合。</param>
     /// <param name="context">消费方的 JSON 序列化上下文（由 <c>HttpJsonContextScaffolder</c> 产出或手写）。</param>
@@ -2138,22 +1954,22 @@ public static class HttpClientServiceCollectionExtensions
 
     /// <summary>
     /// 将多个 <see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 合并进全局
-    /// <see cref="JsonSerializerOptions"/>（按传入顺序 Combine，<b>后者优先</b>）。
+    /// <see cref="JsonSerializerOptions"/>（按传入顺序 Combine，后者优先）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 面向「官方上下文 → 用户上下文」的多上下文合并链：一次表达完整链，<b>参数顺序即优先级
-    /// （后者覆盖前者对同一类型的定义）</b>——实现上把每个新上下文前置到既有 resolver 链首
+    /// 面向「官方上下文 → 用户上下文」的多上下文合并链：一次表达完整链，参数顺序即优先级
+    /// （后者覆盖前者对同一类型的定义）——实现上把每个新上下文前置到既有 resolver 链首
     /// （<c>Combine(新, 既有)</c>，链上首个非 null 命中者胜）。
     /// </para>
     /// <para>
-    /// <b>JIT 下的反射兜底口径</b>：缺失反射兜底时，未被任何 context 覆盖的类型在 net8+ 上会抛
+    /// JIT 下的反射兜底口径：缺失反射兜底时，未被任何 context 覆盖的类型在 net8+ 上会抛
     /// <see cref="NotSupportedException"/>（源生成 resolver 不含该类型即失败），而低 TFM 行为可能不一致。
     /// 需要兜底的宿主应额外注册反射回退 resolver（如 <c>DefaultJsonTypeInfoResolver</c>）作为链尾，
     /// 或确保全部参与序列化的类型都被至少一个 context 覆盖。
     /// </para>
     /// <para>
-    /// <b>多目标框架守卫</b>：<see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 仅在 .NET 8+ 存在。
+    /// 多目标框架守卫：<see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 仅在 .NET 8+ 存在。
     /// 消费方调用此方法时须用 <c>#if NET8_0_OR_GREATER</c> 包裹。
     /// </para>
     /// </remarks>
@@ -2199,7 +2015,7 @@ public static class HttpClientServiceCollectionExtensions
     /// 而此方法直接创建带 context 的序列化器实例，语义更直观，且不依赖 <c>IOptions&lt;JsonSerializerOptions&gt;</c> 中间层。
     /// </para>
     /// <para>
-    /// <b>多目标框架守卫</b>：<see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 仅在 .NET 8+ 存在。
+    /// 多目标框架守卫：<see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 仅在 .NET 8+ 存在。
     /// 消费方调用此方法时须用 <c>#if NET8_0_OR_GREATER</c> 包裹。
     /// </para>
     /// </remarks>
@@ -2230,33 +2046,13 @@ public static class HttpClientServiceCollectionExtensions
     /// <param name="clientName">Named HttpClient 的名称。</param>
     /// <param name="configureHttpClient">配置 HttpClient 的委托（可选）。</param>
     /// <returns>服务集合（链式调用）。</returns>
-    /// <remarks>
-    /// <para>
-    /// 此方法为 <b>AOT 严格生成优先</b>入口，不标注 <c>[RequiresUnreferencedCode]</c>，
-    /// 不使用反射回退。注册的基础设施包括：
-    /// <list type="bullet">
-    /// <item><description><see cref="IEnhancedHttpClient"/>（经 IHttpClientFactory 创建）</description></item>
-    /// <item><description><see cref="IBaseHttpClient"/>（指向 IEnhancedHttpClient）</description></item>
-    /// <item><description><see cref="IHttpContentSerializer"/>（SystemTextJsonContentSerializer）</description></item>
-    /// <item><description><see cref="IHttpRequestExecutor"/>（DefaultHttpRequestExecutor）</description></item>
-    /// </list>
-    /// </para>
-    /// <para>
-    /// <b>注意</b>：此方法仅注册基础设施。<typeparamref name="T"/> 的实际实现注册由源生成器
-    /// 自动生成的 <c>AddWebApiHttpClient()</c> 方法完成。使用方式：
-    /// <code>
-    /// services.AddMudHttpGeneratedClient&lt;IUserApi&gt;("default", c => c.BaseAddress = new Uri("https://api.example.com"));
-    /// services.AddWebApiHttpClient(); // 源生成器自动生成
-    /// </code>
-    /// </para>
-    /// <para>
-    /// 解析 API 客户端时使用 <see cref="RestService.ForGenerated{T}(IServiceProvider)"/>：
-    /// <code>
-    /// var userApi = RestService.ForGenerated&lt;IUserApi&gt;(serviceProvider);
-    /// </code>
-    /// </para>
-    /// </remarks>
     /// <exception cref="ArgumentNullException">参数为 null 时抛出。</exception>
+    /// <remarks>
+    /// 注册 <see cref="IEnhancedHttpClient"/>、<see cref="IBaseHttpClient"/>、
+    /// <see cref="IHttpContentSerializer"/>、<see cref="IHttpRequestExecutor"/> 四项基础设施。
+    /// <typeparamref name="T"/> 的实现注册由源生成器产出的 <c>AddWebApiHttpClient()</c> 完成；
+    /// 解析用 <c>RestService.ForGenerated&lt;T&gt;(serviceProvider)</c>。
+    /// </remarks>
     public static IServiceCollection AddMudHttpGeneratedClient<T>(
     this IServiceCollection services,
     string clientName,
@@ -2364,9 +2160,9 @@ public static class HttpClientServiceCollectionExtensions
     /// <remarks>
     /// <para>
     /// 自动桥接（<see cref="TryAddTokenCacheStoreFallback"/>）落地后，"注册了 store 但未桥接"
-    /// 只剩两种情形：① 宿主<b>显式</b>注册了 <c>ITokenCache&lt;T&gt;</c>（显式优先，覆盖自动桥接），
+    /// 只剩两种情形：① 宿主显式注册了 <c>ITokenCache&lt;T&gt;</c>（显式优先，覆盖自动桥接），
     /// store 由宿主自理；② 容器中解析不到任何 <c>ITokenCache&lt;T&gt;</c>（自动桥接未落地）。
-    /// 该状态意味着持久化能力被静默旁路，属配置错误信号 ⇒ 以 <b>Warning</b> 提示（按成因参数化区分两者）。
+    /// 该状态意味着持久化能力被静默旁路，属配置错误信号 ⇒ 以 Warning 提示（按成因参数化区分两者）。
     /// 若解析到的缓存已是 <c>TokenStoreBackedTokenCache&lt;T&gt;</c>（自动/手动桥接均已接入）则不提示。
     /// </para>
     /// <para>刻意不抛异常：显式注册是宿主的有意行为，仅提示不阻断。</para>

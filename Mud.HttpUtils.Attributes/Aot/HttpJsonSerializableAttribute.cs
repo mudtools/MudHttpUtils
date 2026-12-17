@@ -8,26 +8,19 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标注在需纳入 JSON 源生成的实体/DTO 上（支持 Native AOT）。
-/// Scaffolder 会按其聚合为 <c>JsonSerializerContext</c> 继承类（真实 .cs 文件）。
+/// 标注需纳入 JSON 源生成的类型，供 AOT 序列化使用。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此特性仅用于编译期标记，消费方通过 <c>HttpJsonContextScaffolder</c> 工具扫描标注类型并产出
-/// <c>JsonSerializerContext</c> 源文件（<c>#if NET8_0_OR_GREATER</c> 包裹）。
-/// STJ 原生源生成器处理该文件后，产出 <c>Default</c> 实例与类型元数据。
-/// </para>
-/// <para>
-/// 消费方将生成的 <c>XxxJsonContext.Default</c> 注入 <c>EnhancedHttpClientOptions.JsonTypeInfoResolver</c>
-/// 或通过 <c>services.Configure&lt;JsonSerializerOptions&gt;(o =&gt; o.TypeInfoResolver = ...)</c> 注入。
-/// 库内置 <c>HttpContentSerializerFactory.BuildOptions</c> 会自动合并消费方 resolver 与库内置 <c>MudHttpJsonContext.Default</c>。
-/// </para>
+/// 仅作编译期标记：Scaffolder 扫描标注类型并聚合出 <c>JsonSerializerContext</c> 子类源文件。
+/// 生成的 Context 需并入 JsonTypeInfoResolver，库构建选项时会与内置 resolver 合并。
+/// 源文件受 <c>NET8_0_OR_GREATER</c> 约束，低版本目标框架不产出。
 /// </remarks>
 /// <example>
-/// <code>
 /// [HttpJsonSerializable(SerializerClassName = "FeishuAI", NamingPolicy = JsonNamingPolicyHint.SnakeCaseLower)]
-/// public class ContractFileUploadRequest { ... }
-/// </code>
+/// public class ContractFileUploadRequest
+/// {
+///     public string? Url { get; set; }
+/// }
 /// </example>
 // Note: AttributeTargets.Record (0x40) is only available in .NET 5+.
 // In netstandard2.0, records compile as classes, so AttributeTargets.Class covers them.
@@ -44,13 +37,9 @@ public sealed class HttpJsonSerializableAttribute : Attribute
     public string? SerializerClassName { get; set; }
 
     /// <summary>
-    /// JSON 命名策略。设为 <see cref="JsonNamingPolicyHint.Default"/> 时由 Scaffolder 自动推导：
-    /// <list type="number">
-    ///   <item>程序集中超过 50% 的实体使用 <c>[JsonPropertyName]</c> 且符合 SnakeCaseLower 模式 → 自动选 SnakeCaseLower</item>
-    ///   <item>否则默认 CamelCase（与库 <c>HttpContentSerializerFactory</c> 内置默认 options 一致）</item>
-    /// </list>
-    /// 显式指定将覆盖自动推导。
+    /// 获取或设置 JSON 命名策略。
     /// </summary>
+    /// <value>默认为 <see cref="JsonNamingPolicyHint.Default"/>，由 Scaffolder 按实体上的 <c>JsonPropertyName</c> 使用情况推导。</value>
     public JsonNamingPolicyHint NamingPolicy { get; set; } = JsonNamingPolicyHint.Default;
 }
 

@@ -8,20 +8,16 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数作为表单字段（Form Field）。
+/// 标注参数作为表单字段。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，指示该参数应作为表单字段发送。通常用于 application/x-www-form-urlencoded 请求。
-/// </para>
+/// 用于 application/x-www-form-urlencoded 请求；字段名由 <see cref="FieldName"/> 指定，未指定时取参数名。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Post("/api/login")]
 /// Task&lt;LoginResult&gt; LoginAsync(
-///     [Form(FieldName = "username")] string user, 
+///     [Form(FieldName = "username")] string user,
 ///     [Form(FieldName = "password")] string pass);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false)]
 public sealed class FormAttribute : Attribute

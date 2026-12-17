@@ -8,29 +8,11 @@ using System.Text.Json.Nodes;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 默认异常擦除器 —— 按敏感字段词表掩码 <see cref="ApiException.Content"/> 与
-/// <see cref="ApiException.RequestContent"/> 中的敏感值（form 与 JSON 双格式）。
-/// </summary>
+/// <summary>按敏感字段掩码异常中的请求与响应正文。</summary>
 /// <remarks>
-/// <para>
-/// <b>缺陷（C5）</b>：原实现仅在宿主<b>显式</b>注册 <see cref="IExceptionRedactor"/> 时才擦除；
-/// 未注册时异常对象会长期持有请求体与响应体明文（含 <c>access_token</c> / <c>password</c> /
-/// <c>client_secret</c> 等），随异常日志、APM 上报、崩溃转储外泄。
-/// </para>
-/// <para>
-/// <b>词表单一事实源</b>：直接复用 <c>SensitiveUrlRedactor.SensitiveFieldNames</c>
-/// （与 URL query 脱敏、<c>MessageSanitizer</c> 同一份），不另行维护第三份词表。
-/// </para>
-/// <para>
-/// <b>刻意不做的两件事</b>：① <b>不截断</b>正文（对照 <c>MessageSanitizer.Sanitize</c> 的长度上限语义，
-/// 异常正文是排障依据，截断会丢失信息）；② <b>不改动非结构化正文</b>（纯文本无法可靠识别键值边界，
-/// 猜测式掩码会误伤）。两者都会让"擦除"从可预测的字段级操作变成不可预测的文本改写。
-/// </para>
-/// <para>
-/// <b>可覆盖</b>：容器经 <c>TryAddSingleton</c> 注册，宿主显式注册的实现优先
-/// （<c>AddSingleton&lt;IExceptionRedactor&gt;()</c> 且先于库的注册调用）。
-/// </para>
+/// 掩码 <see cref="ApiException.Content"/> 与 <see cref="ApiException.RequestContent"/> 中命中词表的字段值，
+/// 支持 JSON 与 form 两种形态，其余形态原样返回，不截断正文。
+/// 容器以 TryAdd 注册，宿主先注册的实现优先。
 /// </remarks>
 public sealed class DefaultSensitiveFieldExceptionRedactor : IExceptionRedactor
 {
@@ -47,11 +29,10 @@ public sealed class DefaultSensitiveFieldExceptionRedactor : IExceptionRedactor
         exception.Content = RedactBody(exception.Content);
     }
 
-    /// <summary>
-    /// 按正文形态分派掩码（JSON 对象/数组 → JSON 路径；<c>k=v&amp;k2=v2</c> → form 路径；其余原样返回）。
-    /// </summary>
-    /// <param name="body">正文（可为 null / 空）。</param>
+    /// <summary>按正文形态掩码敏感字段。</summary>
+    /// <param name="body">正文，可为 null 或空。</param>
     /// <returns>掩码后的正文；非 JSON / form 形态时与输入一致。</returns>
+    /// <remarks>JSON 对象与数组按属性名匹配，键值对按字段名匹配；解析失败时原样返回。</remarks>
     internal static string? RedactBody(string? body)
     {
         if (string.IsNullOrEmpty(body))
@@ -108,9 +89,8 @@ public sealed class DefaultSensitiveFieldExceptionRedactor : IExceptionRedactor
         }
     }
 
-    /// <summary>
-    /// form 形态掩码：<c>access_token=abc&amp;page=2</c> → <c>access_token=***REDACTED***&amp;page=2</c>。
-    /// </summary>
+    /// <summary>掩码 form 形态正文中的敏感字段值。</summary>
+    /// <remarks>仅处理含 '=' 的键值对正文，其他内容原样返回。</remarks>
     private static string RedactForm(string body)
     {
         // 无分隔且无 '=' ⇒ 不可能是 form（如纯文本 "unauthorized"），零改写返回。

@@ -16,32 +16,17 @@ using System.Text.Json;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 增强型HTTP客户端基类,提供JSON/XML序列化、文件下载、请求/响应拦截器、日志记录等功能。
-/// </summary>
+/// <summary>提供 JSON/XML 序列化与文件下载的客户端基类。</summary>
 /// <remarks>
-/// <para>此类实现了 <see cref="IEnhancedHttpClient"/> 和 <see cref="IEncryptableHttpClient"/> 接口,提供了丰富的HTTP请求方法。</para>
-/// <para>主要功能包括:</para>
-/// <list type="bullet">
-/// <item>JSON请求/响应的自动序列化和反序列化</item>
-/// <item>XML请求/响应的自动序列化和反序列化</item>
-/// <item>文件下载(小文件和大文件流式下载)</item>
-/// <item>请求和响应拦截器支持</item>
-/// <item>详细的日志记录</item>
-/// <item>内容加密/解密支持</item>
-/// <item>URL验证和错误处理</item>
-/// </list>
+/// 覆盖请求发送、响应反序列化、拦截器、日志、加密解密与 URL 校验；子类通常只提供加密提供程序。
+/// 实例生命周期由创建方管理，经工厂获取时同名的客户端实例会被复用。
 /// </remarks>
 /// <example>
 /// <code>
-/// public class MyHttpClient : EnhancedHttpClient
+/// public sealed class MyHttpClient : EnhancedHttpClient
 /// {
-/// public MyHttpClient(HttpClient httpClient, ILogger logger)
-/// : base(httpClient, logger)
-/// {
-/// }
-///
-/// // 实现加密相关方法...
+///     public MyHttpClient(HttpClient httpClient, ILogger logger)
+///         : base(httpClient, logger) { }
 /// }
 /// </code>
 /// </example>
@@ -55,7 +40,7 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
 
     /// <summary>
     /// 请求体序列化 fast-path 回退的「单次记录」门控（0 = 尚未记录，1 = 已记录）。
-    /// 回退是<b>配置与服务长期不变</b>的稳定事实，每请求记录会刷屏，故仅在首次回退时记一次 Debug。
+    /// 回退是配置与服务长期不变的稳定事实，每请求记录会刷屏，故仅在首次回退时记一次 Debug。
     /// </summary>
     private int _fastPathFallbackLogged;
     private readonly IHttpRequestInterceptor[] _requestInterceptors;
@@ -64,15 +49,8 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
     private readonly bool _allowCustomBaseUrls;
     private readonly IHttpContentSerializer _contentSerializer;
 
-    /// <summary>
-    /// URL 验证器（AM2-02）。<c>null</c> ⇒ 回落进程级静态门面 <see cref="UrlValidator"/>（无 DI 路径行为不变）。
-    /// </summary>
-    /// <remarks>
-    /// 此前主校验链路<b>直接调用</b>静态 <see cref="UrlValidator"/>，宿主经
-    /// <c>AddSingleton&lt;IUrlValidator, X&gt;()</c> 注册的实现从未被调用（<c>UrlValidator.Instance</c>
-    /// 是无写入无读取的死字段）。本字段是该依赖的唯一入口，由
-    /// <see cref="EnhancedHttpClientOptions.UrlValidator"/> 承载（DI 路径由容器回填）。
-    /// </remarks>
+    /// <summary>URL 校验器，为 <c>null</c> 时回落静态门面 <see cref="UrlValidator"/>。</summary>
+    /// <remarks>由 <see cref="EnhancedHttpClientOptions.UrlValidator"/> 承载，DI 路径由容器回填；未注册实现时使用默认校验策略。</remarks>
     private readonly IUrlValidator? _urlValidator;
 
     // Phase 1/2/3 运行时消费字段
@@ -126,10 +104,8 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
     /// </summary>
     private int EffectiveMaxErrorContentLength => _maxExceptionContentLength ?? MaxErrorContentLength;
 
-    /// <summary>
-    /// 成功响应体 Content-Length 预判 —— 已知长度超限时在读取前即抛出，避免无谓的传输与缓冲。
-    /// </summary>
-    /// <remarks>未启用守卫（<c>MaxSuccessResponseBytes &lt;= 0</c>）时不做任何检查。</remarks>
+    /// <summary>读取前按 Content-Length 预判成功响应体是否超限。</summary>
+    /// <remarks>未启用大小守卫时不做检查；超限抛 <see cref="ApiRequestException"/>。</remarks>
     private void EnsureSuccessContentLengthWithinLimit(long? contentLength, string? requestUri)
     {
         if (_maxSuccessResponseBytes > 0 && contentLength > _maxSuccessResponseBytes)
@@ -236,12 +212,10 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
 
     #region 辅助方法
 
-    /// <summary>
-    /// URL 安全校验的统一入口（AM2-02）：有容器级验证器则用实例，否则回落静态门面。
-    /// </summary>
+    /// <summary>校验 URL 是否可请求。</summary>
     /// <remarks>
-    /// 三个调用点（绝对 URL、相对 URL 的 BaseAddress、重定向逐跳复验）必须全部走本方法 ——
-    /// 任何一处直连静态门面都会让"自定义验证器生效"出现旁路。
+    /// 绝对 URL、相对 URL 的 BaseAddress、重定向逐跳复验三处都必须经本方法，
+    /// 任一处理路径直连静态门面都会绕过自定义校验器。
     /// </remarks>
     private ValueTask ValidateUrlCoreAsync(string? url, CancellationToken cancellationToken)
         => _urlValidator is null
@@ -542,14 +516,11 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
         }
     }
 
-    /// <summary>
-    /// 带可观测性采集的请求执行包装。
-    /// 在 <see cref="ExecuteWithLoggingAsync{T}"/> 之外再添加 BeginScope + Activity + 指标采集，
-    /// 覆盖直接 <c>new EnhancedHttpClient(new HttpClient(), ...)</c> 路径（不经 IHttpClientFactory）。
-    /// 与 <see cref="TracingDelegatingHandler"/> 通过 __mud_observed 标记去重：
-    /// 去重协议为"标记先行"——本层通过 IsObserved 检查即立即 MarkObserved 成为唯一采集方，
-    /// 内层 Handler 与弹性重试克隆（Properties 完整拷贝携带标记）全部短路。
-    /// </summary>
+    /// <summary>执行请求并采集日志、追踪与指标。</summary>
+    /// <remarks>
+    /// 适用于不经 <see cref="IHttpClientFactory"/> 的直接构造路径。与 <see cref="TracingDelegatingHandler"/>
+    /// 通过请求属性标记去重：本层先占标记成为唯一采集方，内层 Handler 与弹性重试克隆随即短路。
+    /// </remarks>
     private async Task<T> ExecuteWithObservabilityAsync<T>(
     HttpRequestMessage request,
     string operation,
@@ -722,17 +693,13 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
     }
 
     /// <inheritdoc cref="IEnhancedHttpClient.WithBaseAddress(Uri)"/>
-    /// <param name="baseAddress">基地址URI。</param>
-    /// <returns>新的 <see cref="IEnhancedHttpClient"/> 实例。</returns>
+    /// <param name="baseAddress">基地址 URI。</param>
+    /// <returns>指向新基地址的客户端实例。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="baseAddress"/> 为 null。</exception>
-    /// <exception cref="NotSupportedException">基类实现不支持直接创建 <see cref="HttpClient"/>，必须由子类重写。</exception>
+    /// <exception cref="NotSupportedException">基类实现不支持创建裸 <see cref="HttpClient"/>，必须由子类重写。</exception>
     /// <remarks>
-    /// M-3 修复：基类不再直接创建裸 <c>HttpClient</c> 实例（会绕过 <c>IHttpClientFactory</c> 池化机制，导致 Socket 端口耗尽和 DNS 不刷新）。
-    /// 基类实现现在抛出 <see cref="NotSupportedException"/>，强制子类通过 <c>IHttpClientFactory.CreateClient</c> 提供正确实现。
-    /// <para>
-    /// 使用 <see cref="HttpClientFactoryEnhancedClient"/> 时，此方法已被重写为通过 <c>IHttpClientFactory.CreateClient</c> 创建新实例。
-    /// 自定义子类必须重写此方法以使用 IHttpClientFactory 进行套接字池化管理。
-    /// </para>
+    /// 基类实现抛 <see cref="NotSupportedException"/>：直接创建 <see cref="HttpClient"/> 会绕过连接池与 DNS 刷新机制。
+    /// 自定义子类必须重写本方法，经 <see cref="IHttpClientFactory.CreateClient"/> 创建实例。
     /// </remarks>
     public virtual IEnhancedHttpClient WithBaseAddress(Uri baseAddress)
     {
@@ -749,9 +716,7 @@ public abstract partial class EnhancedHttpClient : IEnhancedHttpClient, IEncrypt
 
     #endregion
 
-    /// <summary>
-    /// 包装 Stream 和 HttpResponseMessage，确保流被释放时响应消息也被释放。
-    /// </summary>
+    /// <summary>释放流时同时释放所属响应消息。</summary>
     private sealed class DisposableStream : Stream
     {
         private readonly Stream _innerStream;

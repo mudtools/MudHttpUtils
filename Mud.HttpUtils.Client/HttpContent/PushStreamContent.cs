@@ -9,26 +9,15 @@ using System.IO;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 允许直接写入目标流的 <see cref="System.Net.Http.HttpContent"/>，避免中间缓冲。
-/// </summary>
-/// <remarks>
-/// <para>
-/// 用于大文件上传 / 流式请求体，序列化器直接写入网络流。
-/// </para>
-/// <para>
-/// 使用方式：<c>new PushStreamContent(stream => serializer.Serialize(stream, item), "application/json")</c>
-/// </para>
-/// </remarks>
+/// <summary>把回调直接写入目标流的内容体。</summary>
+/// <remarks>序列化器直接写入网络流，不做中间缓冲，适合大文件上传与流式请求体；回调在序列化时同步执行。</remarks>
 public sealed class PushStreamContent : System.Net.Http.HttpContent
 {
     private readonly Action<Stream> _onStreamAvailable;
     private readonly string _mediaType;
 
-    /// <summary>
-    /// 初始化 <see cref="PushStreamContent"/> 实例。
-    /// </summary>
-    /// <param name="onStreamAvailable">当目标流可用时调用的回调，直接写入流。</param>
+    /// <summary>创建推送流内容。</summary>
+    /// <param name="onStreamAvailable">目标流可用时调用的写入回调。</param>
     /// <param name="mediaType">Content-Type 媒体类型。</param>
     public PushStreamContent(Action<Stream> onStreamAvailable, string mediaType = "application/json")
     {

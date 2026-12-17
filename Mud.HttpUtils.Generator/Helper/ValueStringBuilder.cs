@@ -104,10 +104,14 @@ internal ref struct ValueStringBuilder
     }
 
     /// <summary>
-    /// 归还池化缓冲区（幂等）。<see cref="ToString"/> 已归还时再次调用无副作用。
-    /// 调用方应在 <c>try/finally</c> 中调用，确保 <see cref="Grow(int)"/>/<see cref="Append(char)"/> 抛异常
-    /// （如 OOM）时池租用不泄漏（G7-18）。
+    /// 归还池化缓冲区（幂等）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 调用方应在 finally 中调用，确保扩容或追加抛异常时池租用不泄漏；
+    /// <see cref="ToString"/> 已归还时再次调用无副作用。
+    /// </para>
+    /// </remarks>
     public void Dispose()
     {
         if (_arrayToReturnToPool != null)

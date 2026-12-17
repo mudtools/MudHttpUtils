@@ -9,21 +9,17 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记方法为 HTTP GET 请求。
+/// 标注方法为 HTTP GET 请求。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 用于定义 GET 请求的 API 方法。GET 请求通常用于获取资源，不应包含请求体。
-/// </para>
+/// GET 用于获取资源，不应携带请求体。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Get("/api/users/{id}")]
 /// Task&lt;User&gt; GetUserAsync(int id);
-/// 
+///
 /// [Get("/api/users")]
-/// Task&lt;List&lt;User&gt;&gt; GetAllUsersAsync([Query] string? keyword = null);
-/// </code>
+/// Task&lt;List&lt;User&gt;&gt; GetAllAsync([Query] string? keyword = null);
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GetAttribute : HttpMethodAttribute

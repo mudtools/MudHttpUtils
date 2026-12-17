@@ -10,24 +10,24 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// F6(b)：诊断的<b>一等豁免面</b>——把"项目级 / 目录级"的显式豁免从
+/// F6(b)：诊断的一等豁免面——把"项目级 / 目录级"的显式豁免从
 /// <c>NoWarn</c>（整体静音，不可审计）升级为"可声明、可审计、默认仍报"的配置开关。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>支持的两种声明方式</b>（任一命中即豁免）：
+/// 支持的两种声明方式（任一命中即豁免）：
 /// <list type="bullet">
-/// <item><b>MSBuild 属性</b>（经 <c>build_property.*</c> 通道传入分析器）：
+/// <item>MSBuild 属性（经 <c>build_property.*</c> 通道传入分析器）：
 /// <c>&lt;MudHttpSuppressQueryTokenInjection&gt;true&lt;/MudHttpSuppressQueryTokenInjection&gt;</c>、
 /// <c>&lt;MudHttpSuppressTokenManagerKeyInference&gt;true&lt;/…&gt;</c>。</item>
-/// <item><b>.editorconfig 键</b>（可按目录粒度生效）：
+/// <item>.editorconfig 键（可按目录粒度生效）：
 /// <c>mud_suppress_query_token_injection = true</c>、
 /// <c>mud_suppress_token_manager_key_inference = true</c>。</item>
 /// </list>
 /// 取值 <c>true</c> / <c>allow</c> / <c>1</c>（大小写不敏感）视为豁免；其余视为未开启。
 /// </para>
 /// <para>
-/// <b>设计约束（不得违反）</b>：豁免必须<b>显式</b>声明，且<b>不改变默认行为</b>——
+/// 设计约束（不得违反）：豁免必须显式声明，且不改变默认行为——
 /// 未声明时诊断照常报出（"默认仍报 Warning"是安全告警的底线）。
 /// 成员级豁免请优先使用 <c>[Token(Justification = "…")]</c>（理由随代码可审计）。
 /// </para>
@@ -40,7 +40,7 @@ public static class MudHttpAnalyzerConfig
     /// <remarks>
     /// 必须在 <c>build/Mud.HttpUtils.Generator.props</c> 注册为 <c>CompilerVisibleProperty</c>
     /// （已注册），否则 MSBuild 属性不会进入 <c>build_property.*</c> 通道、开关静默失效。
-    /// 判定代码使用<b>字面量</b>键（见 <see cref="IsSuppressed"/> 的备注）。
+    /// 判定代码使用字面量键（见 <see cref="IsSuppressed"/> 的备注）。
     /// </remarks>
     public const string QueryTokenInjectionMsBuildProperty = "MudHttpSuppressQueryTokenInjection";
 
@@ -57,12 +57,12 @@ public static class MudHttpAnalyzerConfig
     public const string TokenManagerKeyInferenceEditorConfigKey = "mud_suppress_token_manager_key_inference";
 
     /// <summary>
-    /// 是否豁免 <b>MUD005</b>（URL 承载令牌告警）。
+    /// 是否豁免 MUD005（URL 承载令牌告警）。
     /// </summary>
     /// <param name="globalOptions">全局分析器配置（<c>context.Options.AnalyzerConfigOptionsProvider.GlobalOptions</c>）。</param>
     /// <param name="treeOptions">
-    /// 语法树粒度配置（<c>GetOptions(node.SyntaxTree)</c>）；仅 <b>.editorconfig 键</b>需要它 ——
-    /// 普通 <c>.editorconfig</c> 的键<b>不会</b>出现在 <c>GlobalOptions</c> 中（后者只含 <c>.globalconfig</c>
+    /// 语法树粒度配置（<c>GetOptions(node.SyntaxTree)</c>）；仅 .editorconfig 键需要它 ——
+    /// 普通 <c>.editorconfig</c> 的键不会出现在 <c>GlobalOptions</c> 中（后者只含 <c>.globalconfig</c>
     /// 与 <c>build_property.*</c>），传入 null 时退化为只认 MSBuild 属性（调用方若可拿到语法树应传入）。
     /// </param>
     /// <returns>已显式声明豁免返回 <c>true</c>；配置不可用时返回 <c>false</c>（保守：仍告警）。</returns>
@@ -73,7 +73,7 @@ public static class MudHttpAnalyzerConfig
             "build_property.MudHttpSuppressQueryTokenInjection", QueryTokenInjectionEditorConfigKey);
 
     /// <summary>
-    /// 是否豁免 <b>HTTPCLIENT018</b>（TokenManagerKey 使用默认推断值）。
+    /// 是否豁免 HTTPCLIENT018（TokenManagerKey 使用默认推断值）。
     /// </summary>
     /// <param name="globalOptions">全局分析器配置。</param>
     /// <param name="treeOptions">语法树粒度配置（仅 .editorconfig 键需要，语义同 <see cref="IsQueryTokenInjectionSuppressed"/>）。</param>
@@ -88,7 +88,7 @@ public static class MudHttpAnalyzerConfig
     /// 声明式豁免判定。
     /// </summary>
     /// <remarks>
-    /// MSBuild 键以<b>字面量</b>传入（而非 <c>"build_property." + const</c> 拼接）：仓库存在守卫测试
+    /// MSBuild 键以字面量传入（而非 <c>"build_property." + const</c> 拼接）：仓库存在守卫测试
     /// <c>RegisteredCompilerVisibleProperties_AllHaveReadPoints</c> / <c>GeneratorReadsNoUnregisteredBuildProperties</c>，
     /// 二者按字面量扫描源码 —— 拼接写法会让"props 未注册 CompilerVisibleProperty"的静默失效绕过守卫
     /// （F6(b) 实测即因此漏注册）。

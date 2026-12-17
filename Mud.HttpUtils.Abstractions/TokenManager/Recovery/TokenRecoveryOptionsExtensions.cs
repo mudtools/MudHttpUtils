@@ -22,7 +22,7 @@ public static class TokenRecoveryOptionsExtensions
     /// <exception cref="ArgumentOutOfRangeException">数值字段越界（由 <see cref="TokenRecoveryOptions"/> 的 setter 抛出）。</exception>
     /// <exception cref="ArgumentException"><see cref="TokenRecoveryConfiguration.TokenScheme"/> 为 null/空。</exception>
     /// <remarks>
-    /// <b>不触碰</b> <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 与
+    /// 不触碰 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 与
     /// <see cref="TokenRecoveryOptions.AdditionalTokenInvalidationDetectors"/>：二者只能编程式注入。
     /// 典型用法：
     /// <code>

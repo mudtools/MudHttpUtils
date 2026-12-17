@@ -33,20 +33,10 @@ public readonly struct AllowedDomainsChangedEvent(
     public System.Collections.Generic.IReadOnlyCollection<string> Removed { get; } = removed;
 }
 
-/// <summary>
-/// 白名单整体替换审计日志（C4-P1）。
-/// </summary>
+/// <summary>输出白名单整体替换的审计事件。</summary>
 /// <remarks>
-/// <para>
-/// 白名单是全局安全边界，任何整体替换都必须可追溯（谁、从什么变成什么）。
-/// 本类持有 <see cref="Sink"/> 委托，由 DI 注册时挂接 <c>ILogger</c> 或 SIEM 输出。
-/// </para>
-/// <para>
-/// 默认 <see cref="Sink"/> 为 null，静默不记录。宿主应在启动时挂接：
-/// <code>
-/// AllowedDomainAuditLog.Sink = e => logger.LogInformation("白名单变更：+{Added}, -{Removed}", e.Added, e.Removed);
-/// </code>
-/// </para>
+/// 白名单是全局安全边界，整体替换须可追溯。宿主在启动时挂接 <see cref="Sink"/>；
+/// <see cref="Sink"/> 为 null 时不记录且不抛异常。
 /// </remarks>
 internal static class AllowedDomainAuditLog
 {

@@ -67,7 +67,7 @@ public interface IBaseHttpClient
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
     /// <returns>异步可枚举的响应元素流。</returns>
     /// <remarks>
-    /// <b>Native AOT 注意</b>：此重载使用开放泛型 JSON 反序列化，AOT 场景下须确保 <typeparamref name="TResult"/> 已在
+    /// Native AOT 注意：此重载使用开放泛型 JSON 反序列化，AOT 场景下须确保 <typeparamref name="TResult"/> 已在
     /// <c>JsonSerializerContext</c> 中声明。推荐使用 <c>SendAsAsyncEnumerable(JsonTypeInfo&lt;TResult&gt;)</c> 重载。
     /// </remarks>
     IAsyncEnumerable<TResult> SendAsAsyncEnumerable<TResult>(HttpRequestMessage request, object? jsonSerializerOptions = null, CancellationToken cancellationToken = default);

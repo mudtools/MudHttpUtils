@@ -13,20 +13,13 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// HTTPCLIENT018（TokenManagerKey 使用默认推断值）诊断分析器。
+/// 报告 TokenManagerKey 使用默认推断值的情形。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 该诊断原由生成器在生成管线上报，现迁至分析器。迁移原因：增量生成器的 per-interface 节点
-/// 只以「接口指纹 + 全局配置快照 + 全局盐」为缓存输入，<b>.editorconfig 目录级键</b>变更不改变
-/// 三者中任何一个 ⇒ 节点保持 Cached ⇒ 输出回调不重跑，树粒度豁免永远不生效
-/// （与 AOT004/5/7 迁出生成管道同一理由）。分析器随编译变化自然重算，且天然持有
-/// <c>GetOptions(语法树)</c>，一次覆盖 MSBuild 属性 / .globalconfig 键 / 目录级 .editorconfig 键三种豁免通道。
-/// </para>
-/// <para>
-/// 判定面与生成器原实现逐字等价：接口配了 <c>[HttpClientApi(TokenManage)]</c>（且未走 HttpClient 模式）、
-/// 接口级 <c>[Token]</c> 未显式指定 TokenType / TokenManagerKey（皆空 ⇒ 使用默认推断值）、
-/// 未声明式豁免 ⇒ 上报 Warning。
+/// 接口启用 TokenManage 且非 HttpClient 模式、接口级 [Token] 未显式指定 TokenType 与 TokenManagerKey、
+/// 又无声明式豁免时报告 HTTPCLIENT018（Warning）。分析器按语法树读取配置，MSBuild 属性、
+/// 全局配置键与目录级 editorconfig 键三种豁免通道均生效。
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]

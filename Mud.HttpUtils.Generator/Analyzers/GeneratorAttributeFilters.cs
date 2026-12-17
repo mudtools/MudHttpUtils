@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// [E-5] 生成器/分析器共用的 [IgnoreGenerator] 判定纯函数，避免三处各自硬编码特性名字符串。
+/// 生成器/分析器共用的 [IgnoreGenerator] 判定纯函数，避免三处各自硬编码特性名字符串。
 /// <para>
 /// 语义（决策 2026-09-13）：接口级忽略 = 生成器完全不介入（不生成实现类、不生成 DI 注册/工厂、
 /// 不报该接口的 AOT/MUD 诊断），由使用方自行实现并注册；方法级忽略 = 跳过该方法生成。

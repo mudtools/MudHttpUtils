@@ -9,30 +9,16 @@ namespace Mud.HttpUtils.Attributes;
 
 
 /// <summary>
-/// 标记参数作为文件上传参数。
+/// 标注参数为文件上传参数。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，指示该参数为文件上传。支持自定义字段名、文件名和内容类型。
-/// 通常用于 multipart/form-data 请求。
-/// </para>
+/// 用于 multipart/form-data 请求；字段名、文件名与内容类型可指定，未指定时字段名取参数名、文件名取原始名、类型自动检测。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 基本文件上传
 /// [Post("/api/upload")]
 /// Task&lt;UploadResult&gt; UploadAsync([Upload] IFormFile file);
-/// 
-/// // 自定义字段名和文件名
-/// [Post("/api/upload")]
-/// Task&lt;UploadResult&gt; UploadAsync(
-///     [Upload(FieldName = "document", FileName = "report.pdf")] IFormFile file);
-/// 
-/// // 指定内容类型
-/// [Post("/api/upload")]
-/// Task&lt;UploadResult&gt; UploadImageAsync(
-///     [Upload(ContentType = "image/png")] IFormFile image);
-/// </code>
+///
+/// [Upload(ContentType = "image/png")] Task&lt;UploadResult&gt; UploadImageAsync(IFormFile image);
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false)]
 public sealed class UploadAttribute : Attribute

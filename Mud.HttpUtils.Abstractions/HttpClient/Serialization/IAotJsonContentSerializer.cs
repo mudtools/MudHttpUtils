@@ -11,32 +11,10 @@ using System.Text.Json.Serialization.Metadata;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 基于 <see cref="JsonTypeInfo{T}"/> 的 AOT 安全 JSON 序列化快车道接口。
+/// 定义基于显式 <see cref="JsonTypeInfo{T}"/> 的 AOT 安全 JSON 序列化快车道。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 与 <see cref="ISynchronousContentSerializer"/> / <see cref="IStreamingContentSerializer"/> 同属
-/// "可选能力接口" 范式：实现者通常同时实现 <see cref="IHttpContentSerializer"/>，但本接口不强制继承。
-/// </para>
-/// <para>
-/// <b>接线状态</b>：默认实现 <c>SystemTextJsonContentSerializer</c> 已实现本接口。
-/// 生成代码运行时 AOT 安全依赖 <c>HttpContentSerializerFactory.BuildOptions</c> 的 resolver 合并
-///（AOT 分支仅源生成、无反射兜底），<b>不依赖本接口</b>；本接口面向<b>消费方手写调用点</b>
-/// 提供 <c>JsonTypeInfo&lt;T&gt;</c> 显式直通的快车道。生成代码接入快车道为规划项
-///（见 AOT 方案 v1 §3.1，P2 评审项）。
-/// 自定义 <see cref="IHttpContentSerializer"/> 实现者可选实现本接口以获得快车道能力。
-/// </para>
-/// <para>
-/// <b>为什么需要它</b>：<see cref="IHttpContentSerializer"/> 的泛型方法依赖注入的
-/// <c>JsonSerializerOptions.TypeInfoResolver</c> 在运行时解析 <c>T</c> 的元数据。
-/// 当调用方持有确切的 <see cref="JsonTypeInfo{T}"/>（例如由消费方源生成
-/// <c>JsonSerializerContext</c> 直接暴露）时，通过本接口可以绕过 resolver 配置，
-/// 实现零反射、零动态代码的序列化，且不依赖运行时的 resolver 组合顺序。
-/// </para>
-/// <para>
-/// 调用方可通过能力探测（<c>serializer as IAotJsonContentSerializer</c>）选择快车道；
-/// 未实现时回退到 <see cref="IHttpContentSerializer"/> 的 options 路径。
-/// </para>
+/// 可选能力接口，不要求实现 <see cref="IHttpContentSerializer"/>。调用方按引用探测本接口，未实现时回退到序列化器 options 路径；本接口绕过运行时元数据解析，不依赖 resolver 组合顺序。
 /// </remarks>
 public interface IAotJsonContentSerializer
 {

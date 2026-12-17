@@ -12,34 +12,23 @@ public partial class DefaultAppManager<TAppContext>
 {
 
     /// <inheritdoc />
-    /// <remarks>
-    /// <b>改为 <c>virtual</c></b>（二进制兼容加法，仅扩展 vtable）。
-    /// 此前"查询入口是 virtual、注册入口不是"的不对称，使派生类覆盖查询入口后
-    /// <c>RegisterApp</c> 仍写入基类私有注册表 ⇒ 形成<b>影子注册表</b>，
-    /// 派生类的查询视图看不到基类注册项，只能整体弃用基类继承。
-    /// </remarks>
+    /// <remarks>派生类可覆盖；注册与查询须落在同一存储上，覆盖已存在应用时按是否为新增发布事件。</remarks>
     public virtual void RegisterApp(string appKey, TAppContext appContext, bool isDefault = false)
     {
         AppKeyValidator.Validate(appKey, nameof(appKey));
         if (appContext == null)
             throw new ArgumentNullException(nameof(appContext));
 
-        // AM2-09（ADR-004 统一口径）："已声明即存在"，事件类型判定看"物化态 ∪ 声明态"。
-        // 否则 RegisterApp 覆盖一个仅声明的懒加载键会误报 Added（下游按 Added 做"新增应用"初始化会被重放）。
-        //
-        // 注意：声明态必须在写入<b>之前</b>采样（写入后会被清理）；而"是否真正插入"仍必须由
-        // _registry.Add 的返回值判定 —— 两者缺一不可：
-        // · 只用声明态采样 ⇒ 并发 RegisterApp 同键时每个线程都看到"未声明" ⇒ Added 触发 N 次（B4 回归）；
-        // · 只用 Add 返回值 ⇒ 覆盖仅声明的懒加载键时误报 Added（AM2-09 的缺陷）。
+        // 事件类型判定看"物化态 ∪ 声明态"：声明态须在写入前采样（写入后会被清理），
+        // 是否真正插入由 Add 的返回值判定；两者共同保证并发注册不重复发布 Added、覆盖声明键不误报 Added。
         var declaredBefore = _lazyApps.ContainsKey(appKey);
         var previous = default(TAppContext);
 
-        // B4：以 TryAdd 的返回值判定"是否真正插入"，消除 ContainsKey + 索引器赋值的 check-then-act 竞态。
+        // 以 Add 的返回值判定是否真正插入，避免 check-then-act 竞态。
         var inserted = _registry.Add(appKey, appContext);
         if (!inserted)
         {
-            // SPI 无索引器，覆盖语义经 CAS 循环达成（与原索引器赋值的"最终覆盖"一致）；
-            // 并发移除窗口内回退 TryAdd，保证覆盖不因竞态丢失。
+            // SPI 无索引器，覆盖语义经 CAS 循环达成；并发移除窗口内回退 Add，保证覆盖不因竞态丢失。
             while (true)
             {
                 if (_registry.TryGet(appKey, out var existing))
@@ -57,11 +46,11 @@ public partial class DefaultAppManager<TAppContext>
             }
         }
 
-        // AM2-09：写入后声明态不再需要（键不存在时 TryRemove 返回 false，无副作用）。
+        // 写入后声明态已无意义（键不存在时 TryRemove 返回 false，无副作用）；
         // 未清理时会出现"注册表有新值 + 懒加载声明还在"的双份状态，RemoveApp 之外的路径可能读到旧工厂。
         _lazyApps.TryRemove(appKey, out _);
 
-        // G3/B8：已注册 ⇒ 默认键合法性校验必然通过（保持既有语义）。
+        // 已注册 ⇒ 默认键合法性校验必然通过。
         if (isDefault)
             TrySetDefaultAppKeyCore(appKey, requireRegistered: true);
 
@@ -71,12 +60,12 @@ public partial class DefaultAppManager<TAppContext>
         OnConfigurationChanged(new AppConfigurationChangedEventArgs(
             appKey, inserted && !declaredBefore ? AppConfigurationChangeType.Added : AppConfigurationChangeType.Updated));
 
-        // AM2-10：被覆盖的旧实例延迟释放（不立即 Dispose —— 在途请求可能仍持有它）。
+        // 被覆盖的旧实例延迟释放，在途请求可能仍持有它。
         Retire(previous);
     }
 
     /// <inheritdoc />
-    /// <remarks>G3：改为 <c>virtual</c>（同 <see cref="RegisterApp"/> 的说明）。</remarks>
+    /// <remarks>派生类可覆盖；先异步初始化再委托同步注册，初始化失败时释放上下文并抛出。</remarks>
     public virtual async Task RegisterAppAsync(string appKey, TAppContext appContext, bool isDefault = false, CancellationToken cancellationToken = default)
     {
         AppKeyValidator.Validate(appKey, nameof(appKey));
@@ -85,7 +74,7 @@ public partial class DefaultAppManager<TAppContext>
 
         await InitializeWithCleanupAsync(appContext, cancellationToken).ConfigureAwait(false);
 
-        // AM2-17：初始化期间可能已被取消 —— "已取消 = 不注册"，并释放刚初始化好的新实例。
+        // 初始化期间可能已被取消：已取消即不注册，并释放刚初始化好的新实例。
         if (cancellationToken.IsCancellationRequested)
         {
             (appContext as IDisposable)?.Dispose();
@@ -105,15 +94,9 @@ public partial class DefaultAppManager<TAppContext>
         if (appContext == null)
             throw new ArgumentNullException(nameof(appContext));
 
-        // MT-08：此前用 TryGetValue（判存在）+ 索引器赋值，属典型 check-then-act。
-        // 并发窗口内若 RemoveApp 抢先执行，索引器赋值会"复活"一个已被删除的应用
-        // （已撤销的凭据重新可被取用）。TryUpdate 以旧值为 CAS 条件原子替换。
-        //
-        // AM2-03（ADR-004 + X9）："仅声明未物化"同样可更新（显式 Update 视为物化）。
-        // 两个状态位可能在此刻并发跃迁 —— 另一线程正把声明态物化、或刚物化完 —— 故整段用
-        // 有界重试表达"重新采样状态"，而不是"一次采样 + 分叉"：
-        //   · 只分叉一次时，"刚物化"窗口会让 TryGet/TryRemove 同时落空 ⇒ 误报"未找到应用"；
-        //   · 裸 Add 失败时若忽略返回值 ⇒ 更新静默丢失（返回成功但值未生效）。
+        // TryUpdate 以旧值为 CAS 条件原子替换，避免并发移除后赋值把已删除应用复活。
+        // 声明态与物化态可能并发跃迁，故用有界重试重新采样状态：只分叉一次会把"刚物化"误判为未找到，
+        // 而忽略 Add 的返回值会让更新静默丢失。
         TAppContext? replaced = default;
         var applied = false;
 
@@ -132,7 +115,7 @@ public partial class DefaultAppManager<TAppContext>
 
             if (_lazyApps.TryRemove(appKey, out _))
             {
-                // 声明态 → 物化态：显式 Update 即视为"物化"，不再保留工厂。
+                // 声明态转物化态：显式更新即视为物化，不保留工厂。
                 if (_registry.Add(appKey, appContext))
                     applied = true;
 
@@ -152,7 +135,7 @@ public partial class DefaultAppManager<TAppContext>
         OnConfigurationChanged(new AppConfigurationChangedEventArgs(
             appKey, AppConfigurationChangeType.Updated));
 
-        // AM2-10：被替换的旧实例延迟释放。
+        // 被替换的旧实例延迟释放。
         Retire(replaced);
     }
 
@@ -163,14 +146,14 @@ public partial class DefaultAppManager<TAppContext>
     private const int UpdateAppMaxAttempts = 16;
 
     /// <inheritdoc />
-    /// <remarks>G3：改为 <c>virtual</c>（与 <see cref="RegisterAppAsync"/> 同，消除"查询虚、写入不虚"的不对称）。</remarks>
+    /// <remarks>派生类可覆盖；异步初始化后再更新，初始化完成后仍响应取消。</remarks>
     public virtual async Task UpdateAppAsync(string appKey, TAppContext appContext, CancellationToken cancellationToken = default)
     {
         AppKeyValidator.Validate(appKey, nameof(appKey));
         if (appContext == null)
             throw new ArgumentNullException(nameof(appContext));
 
-        // AM2-03：声明态键同样可更新（不再只查注册表）。
+        // 声明态键同样可更新。
         // 与同步版同口径：状态位可能正在并发跃迁（另一线程刚把声明态物化），
         // 故"两次都落空"时重采样若干次，避免把"刚物化"误报为"未找到应用"。
         var materialized = false;
@@ -189,7 +172,7 @@ public partial class DefaultAppManager<TAppContext>
         // 先完成异步初始化（失败时由 InitializeWithCleanupAsync 释放新上下文后抛出）。
         await InitializeWithCleanupAsync(appContext, cancellationToken).ConfigureAwait(false);
 
-        // AM2-17：初始化完成后仍须响应取消 —— 否则"已取消的注册"会落地为真实状态变更。
+        // 初始化完成后仍须响应取消，否则已取消的注册会落地为真实状态变更。
         if (cancellationToken.IsCancellationRequested)
         {
             (appContext as IDisposable)?.Dispose();
@@ -239,7 +222,7 @@ public partial class DefaultAppManager<TAppContext>
 
         OnConfigurationChanged(new AppConfigurationChangedEventArgs(appKey, AppConfigurationChangeType.Updated));
 
-        // AM2-10：被替换的旧实例延迟释放。
+        // 被替换的旧实例延迟释放。
         Retire(materialized ? existing : default);
     }
 
@@ -279,18 +262,16 @@ public partial class DefaultAppManager<TAppContext>
 
         var removed = _registry.TryRemove(appKey, out var removedContext);
 
-        // G3/B8：懒加载声明同样移除 —— 否则"移除后再次 GetApp"会把该应用复活（语义漏洞）。
+        // 懒加载声明同样移除 —— 否则"移除后再次 GetApp"会把该应用复活。
         // 返回值纳入懒加载项：只声明未实例化的应用同样算"被移除"。
         var lazyRemoved = _lazyApps.TryRemove(appKey, out _);
         var changed = removed || lazyRemoved;
 
         if (changed)
         {
-            // B3：默认应用被移除时回退到任一剩余应用，而非置空导致后续所有请求硬失败。
-            // 原实现为「Volatile 读 → Keys.FirstOrDefault() → Volatile 写」的非原子 RMW，
-            // 且 FirstOrDefault 的顺序不确定、取到的键可能在窗口内已被其他线程删除，
-            // 从而把默认应用写成"已被删除的键"。改为锁内完成，并校验候选键确实存在。
-            // AM2-04：候选来源统一为 PickFallbackKey（含"仅声明"的懒加载项，不物化）。
+            // 默认应用被移除时回退到任一剩余应用，避免置空导致后续请求全部失败。
+            // 回退在锁内完成并校验候选键存在：候选顺序不确定，窗口内可能已被其他线程删除。
+            // 候选来源统一为 PickFallbackKey（含仅声明的懒加载项，不物化）。
             string? fallbackKey = null;
             var keyChanged = false;
             if (Volatile.Read(ref _defaultAppKey) == appKey)
@@ -309,7 +290,7 @@ public partial class DefaultAppManager<TAppContext>
             OnConfigurationChanged(new AppConfigurationChangedEventArgs(
                 appKey, AppConfigurationChangeType.Removed));
 
-            // AM2-11：移除默认应用导致默认键变化 ⇒ 可观测。锁外发布。
+            // 移除默认应用导致默认键变化时，事件在锁外发布。
             if (keyChanged && fallbackKey is not null)
                 RaiseDefaultAppChanged(fallbackKey);
         }
@@ -319,7 +300,7 @@ public partial class DefaultAppManager<TAppContext>
         if (changed)
             RebuildExternalIndex();
 
-        // AM2-10：被移除的实例延迟释放（不立即 Dispose —— 在途请求可能仍持有它）。
+        // 被移除的实例延迟释放，在途请求可能仍持有它。
         if (removed)
             Retire(removedContext);
 

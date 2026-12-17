@@ -8,28 +8,14 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数或类作为表单内容（Form Content）。
+/// 标注参数或类作为表单内容。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数或类上，指示该参数应作为表单内容（application/x-www-form-urlencoded）发送。
-/// 当应用于类时，该类的所有公共属性将作为表单字段发送。
-/// </para>
+/// 以 application/x-www-form-urlencoded 发送；标注在类上时其公共属性全部作为表单字段。
 /// </remarks>
 /// <example>
-/// <code>
-/// // 参数作为表单内容
 /// [Post("/api/login")]
 /// Task&lt;LoginResult&gt; LoginAsync([FormContent] LoginRequest request);
-/// 
-/// // 类级别标记
-/// [FormContent]
-/// public class LoginRequest
-/// {
-///     public string Username { get; set; }
-///     public string Password { get; set; }
-/// }
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Class)]
 public sealed class FormContentAttribute : Attribute

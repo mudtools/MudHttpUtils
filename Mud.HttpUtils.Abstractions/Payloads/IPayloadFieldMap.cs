@@ -10,18 +10,12 @@ using System.Collections.Generic;
 namespace Mud.HttpUtils.Payloads;
 
 /// <summary>
-/// 字段映射契约（由生成器产出实现，由消费方运行时引擎消费）。
+/// 载荷字段映射契约，由生成器实现。
 /// </summary>
 /// <typeparam name="T">目标载荷类型。</typeparam>
 /// <remarks>
-/// <para>
-/// 接口以 <c>in T</c> 声明（可逆变）：<typeparamref name="T"/> 只出现在<b>输入</b>位置，
-/// 故实例化职责不在此接口上，而落在非泛型桥 <see cref="IPayloadContractAccessor"/>。
-/// </para>
-/// <para>
-/// 实现必须是<b>无状态、可多线程共享</b>的：映射表通常以 <c>static</c> 单例形式持有，
-/// 不得把「当前应用模式 / 租户 / 用户」等运行期上下文写入映射表或委托（见 <see cref="PayloadFieldBinder{T}"/>）。
-/// </para>
+/// 接口对 <typeparamref name="T"/> 逆变，实例化职责落在非泛型桥 <see cref="IPayloadContractAccessor"/>。
+/// 实现须无状态、可多线程共享：映射表按静态单例持有，不得写入应用模式、租户或用户等运行期上下文。
 /// </remarks>
 public interface IPayloadFieldMap<in T> where T : class
 {
@@ -35,11 +29,10 @@ public interface IPayloadFieldMap<in T> where T : class
     IReadOnlyList<string> Elements { get; }
 
     /// <summary>
-    /// 解析解析生效的作用域节点：根命中任一映射元素 ⇒ 根；否则回退 <see cref="ScopeFallback"/> 容器；
-    /// 皆无 ⇒ 根（此时所有字段均收到 <see langword="null"/>，得到「全空载荷」而非异常）。
+    /// 解析生效的作用域节点。
     /// </summary>
     /// <param name="root">报文根节点。</param>
-    /// <returns>作用域节点；<paramref name="root"/> 为 <see langword="null"/> 时返回 <see langword="null"/>。</returns>
+    /// <returns>根命中任一映射元素时为根，否则为回退容器，皆无时仍为根（字段全部收到 null）；<paramref name="root"/> 为 null 时返回 null。</returns>
     PayloadNode? ResolveScope(PayloadNode root);
 
     /// <summary>逐条绑定到 <paramref name="target"/>（元素缺失时对应委托收到 <see langword="null"/>）。</summary>

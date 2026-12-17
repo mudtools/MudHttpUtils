@@ -23,10 +23,10 @@ namespace Mud.HttpUtils.Models.Payloads;
 /// <para>
 /// 全部语义解析（转换器方法查找、返回值可赋值性、形态推断）均在此完成，使用
 /// <see cref="GeneratorAttributeSyntaxContext.SemanticModel"/>（及其 <c>Compilation</c>）——
-/// 而<b>不</b>把 <c>CompilationProvider</c> 引入增量管线（避免编译级粒度重执行）。
+/// 而不把 <c>CompilationProvider</c> 引入增量管线（避免编译级粒度重执行）。
 /// </para>
 /// <para>
-/// <b>异常纪律</b>：本类的解析路径均为「符号为空即返回诊断」的显式分支，
+/// 异常纪律：本类的解析路径均为「符号为空即返回诊断」的显式分支，
 /// 不做防御性 null 断言；任何未预期异常由生成器执行体的 try/catch 兜底为 <c>PAYLOAD001</c>。
 /// </para>
 /// </remarks>
@@ -93,10 +93,10 @@ internal static class PayloadContractModelBuilder
     private const string ListOfTDisplay = "global::System.Collections.Generic.List<T>";
 
     /// <summary>
-    /// 生成代码中的类型显示格式：全限定 + 特殊类型关键字 + <b>可空引用类型标注</b>。
+    /// 生成代码中的类型显示格式：全限定 + 特殊类型关键字 + 可空引用类型标注。
     /// </summary>
     /// <remarks>
-    /// <b>为什么必须含 <c>IncludeNullableReferenceTypeModifier</c></b>：<see cref="SymbolDisplayFormat.FullyQualifiedFormat"/>
+    /// 为什么必须含 <c>IncludeNullableReferenceTypeModifier</c>：<see cref="SymbolDisplayFormat.FullyQualifiedFormat"/>
     /// 会丢弃 <c>?</c> 标注，于是 <c>List&lt;string?&gt;</c> 属性会渲染成
     /// <c>Delimited&lt;string&gt;</c>（返回 <c>List&lt;string&gt;</c>）⇒ 赋给 <c>List&lt;string?&gt;</c> 时报
     /// <c>CS8619</c>（可空性不匹配，错误指向生成文件；消费方开 <c>TreatWarningsAsErrors</c> 即失败）。
@@ -964,10 +964,10 @@ internal static class PayloadContractModelBuilder
     }
 
     /// <summary>
-    /// 收集<b>结构匹配</b>的契约方法候选（名称 + <c>static</c> + 形参个数 + 泛型元数）。
+    /// 收集结构匹配的契约方法候选（名称 + <c>static</c> + 形参个数 + 泛型元数）。
     /// </summary>
     /// <remarks>
-    /// 返回<b>全部</b>候选而非首个：同名重载并存时（<c>Delimited&lt;T&gt;(string, char)</c> 与
+    /// 返回全部候选而非首个：同名重载并存时（<c>Delimited&lt;T&gt;(string, char)</c> 与
     /// <c>Delimited&lt;T&gt;(PayloadNode?, char)</c>），<c>GetMembers</c> 的顺序不保证契约签名在前，
     /// 取首个会误报 <c>PAYLOAD004</c>（实测）。形参类型由调用方用 <see cref="HasContractParameterTypes"/> 筛选。
     /// </remarks>
@@ -997,19 +997,19 @@ internal static class PayloadContractModelBuilder
     }
 
     /// <summary>
-    /// 契约方法的首参是否<b>带可空标注</b>（<c>PayloadNode?</c> / <c>string?</c>）。
+    /// 契约方法的首参是否带可空标注（<c>PayloadNode?</c> / <c>string?</c>）。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 生成物交给转换器的是<b>可能为 null</b> 的值：辅助方法路径传形参 <c>n</c>（声明类型
+    /// 生成物交给转换器的是可能为 null 的值：辅助方法路径传形参 <c>n</c>（声明类型
     /// <c>PayloadNode?</c>，如元素缺失即为 <see langword="null"/>），<c>Method</c> 路径传 <c>n?.Value</c>
-    /// （<c>string?</c>）。若首参被标注为<b>非可空</b>（<c>NullableAnnotation.NotAnnotated</c>），
-    /// <c>Nullable=enable</c> 的消费工程会在<b>生成文件</b>里收到 <c>CS8604</c>
-    /// （可能传入 null 引用实参；<c>// &lt;auto-generated/&gt;</c> <b>不</b>抑制该告警，
+    /// （<c>string?</c>）。若首参被标注为非可空（<c>NullableAnnotation.NotAnnotated</c>），
+    /// <c>Nullable=enable</c> 的消费工程会在生成文件里收到 <c>CS8604</c>
+    /// （可能传入 null 引用实参；<c>// &lt;auto-generated/&gt;</c> 不抑制该告警，
     /// <c>TreatWarningsAsErrors</c> 下即构建失败）⇒ 与 G-同源，改为生成期拦截。
     /// </para>
     /// <para>
-    /// <b>未标注（oblivious）仍接受</b>：<c>NullableAnnotation.None</c> 只在 nullable 未启用的声明处出现，
+    /// 未标注（oblivious）仍接受：<c>NullableAnnotation.None</c> 只在 nullable 未启用的声明处出现，
     /// 此时生成文件同样处于 oblivious 上下文、不会有该告警；若强行要求 <c>?</c> 反而会给消费方引入 <c>CS8632</c>。
     /// </para>
     /// </remarks>
@@ -1039,7 +1039,7 @@ internal static class PayloadContractModelBuilder
     }
 
     /// <summary>
-    /// 转换器契约方法的<b>形参类型</b>是否与 §5.4 的签名表一致。
+    /// 转换器契约方法的形参类型是否与 §5.4 的签名表一致。
     /// </summary>
     /// <remarks>
     /// <c>Text</c>/<c>Number&lt;T&gt;</c>/<c>Flag&lt;T&gt;</c>：<c>(PayloadNode?)</c>；
@@ -1094,7 +1094,7 @@ internal static class PayloadContractModelBuilder
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>为什么需要</b>：<see cref="IMethodSymbol.Construct(ITypeSymbol[])"/> <b>不校验约束</b>——
+    /// 为什么需要：<see cref="IMethodSymbol.Construct(ITypeSymbol[])"/> 不校验约束——
     /// 约束违约时会返回一个「看似可用」的构造方法，生成物里的调用则在消费方编译期报
     /// <c>CS0315</c>/<c>CS0314</c>（错误指向生成文件，可读性极差）。
     /// </para>
@@ -1344,7 +1344,7 @@ internal static class PayloadContractModelBuilder
     /// </summary>
     /// <remarks>
     /// <c>[PayloadField]</c> 的 <c>Inherited = false</c> 且 <c>INamedTypeSymbol.GetMembers()</c> 只返回
-    /// <b>本类</b>声明的成员 ⇒ 基类上的映射声明不会被收集；若不拦截，消费方会拿到「少几个字段」的映射表
+    /// 本类声明的成员 ⇒ 基类上的映射声明不会被收集；若不拦截，消费方会拿到「少几个字段」的映射表
     /// 而编译完全通过（静默丢字段）。故此处 fail-fast。
     /// </remarks>
     private static INamedTypeSymbol? FindBaseTypeWithMappedFields(INamedTypeSymbol typeSymbol)
@@ -1404,7 +1404,7 @@ internal static class PayloadContractModelBuilder
         string.Equals(attribute.AttributeClass?.ToDisplayString(), metadataName, StringComparison.Ordinal);
 
     /// <summary>
-    /// 是否为上游节点类型（按「名称 + 命名空间」判定，<b>不</b>用显示字符串 ——
+    /// 是否为上游节点类型（按「名称 + 命名空间」判定，不用显示字符串 ——
     /// <c>PayloadNode?</c> 的可空标注是否出现在显示结果里取决于显示格式，字符串比较会漏判）。
     /// </summary>
     private static bool IsPayloadNode(ITypeSymbol type) =>
@@ -1428,7 +1428,7 @@ internal static class PayloadContractModelBuilder
     /// 无需 <c>Compilation</c>）；特性为 <c>sealed</c>，不存在派生类型漏判。
     /// </para>
     /// <para>
-    /// <b>只判标注、不验证 <c>PayloadFieldMap</c> 成员存在</b>（G-ADR-17b）：<c>Transform</c> 阶段的语义模型
+    /// 只判标注、不验证 <c>PayloadFieldMap</c> 成员存在（G-ADR-17b）：<c>Transform</c> 阶段的语义模型
     /// 看不到任何生成源（含同工程其它契约刚生成的成员），验证不可实现；生成源加入最终编译后交叉引用可解析，
     /// 成员缺失由消费方编译期 <c>CS0117</c> 暴露（触发面：内层契约自身构建失败 / 内层生成器被禁用）。
     /// </para>
@@ -1497,10 +1497,10 @@ internal static class PayloadContractModelBuilder
     /// <c>string</c> 是否可安全承载「缺失 ⇒ null」语义。
     /// </summary>
     /// <remarks>
-    /// 仅接受<b>可空标注</b>的 <c>string?</c> 与<b>未标注</b>（nullable 未启用 ⇒ 无 CS8601 风险）的 <c>string</c>；
+    /// 仅接受可空标注的 <c>string?</c> 与未标注（nullable 未启用 ⇒ 无 CS8601 风险）的 <c>string</c>；
     /// 在 nullable 启用的消费项目中，非空的 <c>string</c> 属性会被判定为「无法推断」（<c>PAYLOAD007</c>），
     /// 从而避免生成代码把 <c>string?</c> 赋给 <c>string</c> 而泄漏 CS8601 到消费方构建
-    /// （<c>// &lt;auto-generated/&gt;</c> 头<b>不</b>抑制该编译器告警，消费方开 TreatWarningsAsErrors 即失败）。
+    /// （<c>// &lt;auto-generated/&gt;</c> 头不抑制该编译器告警，消费方开 TreatWarningsAsErrors 即失败）。
     /// </remarks>
     private static bool IsStringScalar(ITypeSymbol type) =>
         type.SpecialType == SpecialType.System_String
@@ -1521,12 +1521,12 @@ internal static class PayloadContractModelBuilder
     }
 
     /// <summary>
-    /// 是否可<b>按类型推断</b>为标量转换（<c>Number&lt;T&gt;</c> / <c>Flag&lt;bool&gt;</c>）。
+    /// 是否可按类型推断为标量转换（<c>Number&lt;T&gt;</c> / <c>Flag&lt;bool&gt;</c>）。
     /// </summary>
     /// <remarks>
-    /// <b>刻意排除枚举</b>：枚举的值域语义（如 <c>"1"/"2"</c> 的性别码、未知码的兜底）属消费方领域知识，
+    /// 刻意排除枚举：枚举的值域语义（如 <c>"1"/"2"</c> 的性别码、未知码的兜底）属消费方领域知识，
     /// 静默走数值解析会把「未知码」变成非法枚举值。故枚举必须显式给出 <c>Method</c>（报 <c>PAYLOAD007</c>），
-    /// 而枚举仍可作为 <c>Delimited</c> / <c>Items</c> 的<b>元素</b>类型（元素级由消费方转换器统一处理）。
+    /// 而枚举仍可作为 <c>Delimited</c> / <c>Items</c> 的元素类型（元素级由消费方转换器统一处理）。
     /// </remarks>
     private static bool IsInferableScalarValueType(ITypeSymbol type)
     {

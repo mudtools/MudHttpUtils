@@ -58,9 +58,8 @@ internal record TypeGroup
     /// 本组需注册为 <c>[JsonSerializable]</c> 根的类型。
     /// </summary>
     /// <remarks>
-    /// [T1 修复] 元素类型放宽为 <see cref="ITypeSymbol"/>：数组型根（如 <c>UserDto[]</c>）是
-    /// <see cref="IArrayTypeSymbol"/>，**不继承** <see cref="INamedTypeSymbol"/>，
-    /// 原 <c>List&lt;INamedTypeSymbol&gt;</c> + 强制转型会在数组根上抛 <c>InvalidCastException</c>。
+    /// 元素类型为 <see cref="ITypeSymbol"/>，以容纳数组型根（<see cref="IArrayTypeSymbol"/> 不继承
+    /// <see cref="INamedTypeSymbol"/>）。
     /// </remarks>
     public required List<ITypeSymbol> Types { get; init; }
 }
@@ -85,7 +84,7 @@ public class JsonContextGenerator
     /// </summary>
     public List<ScaffolderDiagnostic> Diagnostics { get; } = [];
 
-    /// <summary>F6：本次生成的项目目标框架清单（由 <c>Program.ReadTargetFrameworks</c> 读取；null/空 = 未知）。</summary>
+    /// <summary>本次生成的项目目标框架清单；<c>null</c> 或空表示未知。</summary>
     private IReadOnlyList<string>? _targetFrameworks;
 
     /// <summary>
@@ -96,10 +95,8 @@ public class JsonContextGenerator
     /// <param name="autoDerivedTypes">是否自动检测同程序集内的派生类并生成 [JsonDerivedType]。</param>
     /// <param name="scanHttpClientApi">是否扫描 [HttpClientApi] 接口，自动发现返回类型和 [Body] 参数类型中的闭合泛型。</param>
     /// <param name="targetFrameworks">
-    /// [T12] 项目目标框架列表（如 <c>["net8.0","net10.0"]</c>），由调用方从项目文件读取后传入。
-    /// 为 null/空时按"未知"处理（AOT002 保持保守告警）。
-    /// 仅用于 AOT002 门控：源生成对开放泛型的支持自 net8.0 起才具备，
-    /// 故仅当项目确实包含 net8.0 以下 TFM 时才告警——纯 net8+ 项目不再产生噪音告警。
+    /// 项目目标框架列表，由调用方从项目文件读取；为 <c>null</c> 或空时按未知处理（AOT002 保守告警）。
+    /// 全部为 net8.0 及以上时不告警。
     /// </param>
     public List<JsonContextFile> Generate(
         Compilation compilation,
@@ -233,18 +230,10 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// AOT002：开放泛型类型在 net8.0 以下不支持源生成。
+    /// AOT002：开放泛型在 net8.0 以下 TFM 上不支持源生成。
     /// </summary>
     /// <param name="annotatedTypes">已标注类型。</param>
-    /// <param name="targetFrameworks">
-    /// 项目目标框架列表；为 null/空表示未知（保持保守告警），
-    /// 非空且全部 ≥ net8.0 时不再告警（生成文件已由 <c>#if NET8_0_OR_GREATER</c> 包裹，
-    /// net8+ 项目完全支持 <c>typeof(Generic&lt;&gt;)</c> 的源生成）。
-    /// </param>
-    /// <remarks>
-    /// [T12 修复] 原实现对开放泛型无条件告警——即使项目只面向 net8.0/net10.0（完全支持源生成开放泛型）
-    /// 也会产生噪音告警，且消息自称"net8.0 以下不支持"与实际 TFM 无关。
-    /// </remarks>
+    /// <param name="targetFrameworks">项目目标框架列表；为 <c>null</c> 或空表示未知，按保守口径告警。</param>
     private void CheckOpenGenericOnLegacyTfm(List<AnnotatedType> annotatedTypes, IReadOnlyList<string>? targetFrameworks)
     {
         // 已知 TFM 且全部 ≥ net8.0 → 开放泛型走源生成，无需告警。
@@ -298,16 +287,10 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// AOT003：类型存在基类（多态）但其多态映射未声明。
+    /// AOT003：类型有多态基类但未声明多态映射。
     /// </summary>
     /// <remarks>
-    /// [T2 修复] 满足以下任一条件即视为"多态映射已声明"，不再告警：
-    /// <list type="number">
-    ///   <item>类型自身标注了 <c>[JsonDerivedType]</c>（类型作为基类时声明其派生类型）；</item>
-    ///   <item>其任一基类上标注了指向本类型的 <c>[JsonDerivedType(typeof(本类型))]</c>——
-    ///        这才是"以基类静态类型序列化/反序列化派生实例"的正确修复位置，
-    ///        原实现只看类型自身，会导致用户按提示修好基类后仍被持续告警。</item>
-    /// </list>
+    /// 类型自身或任一基类上存在指向它的 <c>[JsonDerivedType]</c> 标注时不告警。
     /// </remarks>
     private void CheckPolymorphismWithoutJsonDerivedType(List<AnnotatedType> annotatedTypes, Compilation compilation)
     {
@@ -342,7 +325,7 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// 判断类型的继承链上是否存在标注了 <c>[JsonDerivedType(typeof(该类型))]</c> 的基类。
+    /// 判断继承链上是否有基类声明了指向该类型的多态映射。
     /// </summary>
     private static bool IsDeclaredByBaseJsonDerivedType(INamedTypeSymbol type, INamedTypeSymbol jsonDerivedTypeAttr)
     {
@@ -422,15 +405,14 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// 扫描编译单元中所有标注 <c>[HttpClientApi]</c> 的接口，提取方法返回类型和 <c>[Body]</c> 参数类型。
+    /// 扫描标注 <c>[HttpClientApi]</c> 的接口，提取返回类型与参数类型。
     /// </summary>
     /// <remarks>
-    /// 自动发现闭合泛型（如 <c>FeishuApiResult&lt;T&gt;</c>）和非标注的自定义类型，
-    /// 将其纳入 JSON 源生成上下文，确保 AOT 下类型元数据完整。
+    /// 自动纳入闭合泛型与非标注的自定义类型，确保 AOT 下类型元数据完整。
     /// </remarks>
     /// <param name="compilation">Roslyn 编译单元。</param>
-    /// <param name="annotatedSet">已通过 [HttpJsonSerializable] 标注的类型集合（用于去重）。</param>
-    /// <returns>发现的需注册类型列表（含数组根，故为 <see cref="ITypeSymbol"/>）。</returns>
+    /// <param name="annotatedSet">已标注类型集合，用于去重。</param>
+    /// <returns>需注册的类型列表（可能含数组根）。</returns>
     private List<ITypeSymbol> ScanHttpClientApiTypes(
         Compilation compilation,
         HashSet<INamedTypeSymbol> annotatedSet)
@@ -644,7 +626,7 @@ public class JsonContextGenerator
     /// </list>
     /// </remarks>
     /// <param name="type">待收集的类型符号。</param>
-    /// <param name="result">收集结果集合（[T1] 放宽为 <see cref="ITypeSymbol"/>，以容纳数组型根）。</param>
+    /// <param name="result">收集结果集合（可为数组型根，故元素为 <see cref="ITypeSymbol"/>）。</param>
     /// <param name="annotatedSet">已通过 [HttpJsonSerializable] 标注的类型集合（用于去重）。</param>
     /// <param name="currentAssembly">当前编译的程序集符号（用于判断类型来源）。</param>
     private static void CollectSerializableTypes(
@@ -815,15 +797,11 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// F6：按项目<b>实际 TFM</b> 决定生成文件的预处理指令（此前硬编码 <c>NET8_0_OR_GREATER</c>）。
+    /// 按项目目标框架选择生成文件的预处理指令。
     /// </summary>
     /// <remarks>
-    /// <list type="bullet">
-    /// <item>TFM 未知（null/空）或含 net8.0+ ⇒ <c>#if NET8_0_OR_GREATER</c>（与既有行为一致，保守默认）。</item>
-    /// <item>TFM 已知且<b>全部</b>落在 [net6.0, net8.0) ⇒ <c>#if NET6_0_OR_GREATER</c>
-    /// （<c>JsonSerializerContext</c> 自 .NET 6 起 in-box，此前硬编码 net8 guard 会让这类工程的生成文件恒为空）。</item>
-    /// <item>其余（含 netstandard2.0 / netframework 等低于 net6 的目标）⇒ <c>#if NET8_0_OR_GREATER</c>（生成文件为空，安全）。</item>
-    /// </list>
+    /// 目标框架未知或含 net8.0 及以上时用 <c>NET8_0_OR_GREATER</c>；全部落在 net6.0 至 net8.0 之间时用
+    /// <c>NET6_0_OR_GREATER</c>；低于 net6.0 的目标保持 <c>NET8_0_OR_GREATER</c>，生成文件为空。
     /// </remarks>
     private string ResolveSourceGenGuard()
     {
@@ -841,7 +819,7 @@ public class JsonContextGenerator
         return "#if NET6_0_OR_GREATER";
     }
 
-    /// <summary>F6：判断单个 TFM 是否低于 net6.0（netstandard2.0 / net48 / netcoreapp3.1 …）。</summary>
+    /// <summary>判断单个目标框架是否低于 net6.0。</summary>
     private static bool IsTfmBelowNet6(string tfm)
     {
         var major = ParseTfmMajorVersion(tfm);
@@ -1128,12 +1106,10 @@ public class JsonContextGenerator
     }
 
     /// <summary>
-    /// 获取类型的 typeof() 表达式，处理开放泛型（&lt;T&gt; → &lt;&gt;）。
+    /// 获取类型的 typeof 表达式，开放泛型参数改写为占位。
     /// </summary>
     /// <remarks>
-    /// [T1 修复] 参数放宽为 <see cref="ITypeSymbol"/> 以支持数组根：
-    /// <c>IArrayTypeSymbol</c> 的 <c>ToDisplayString(FullyQualifiedFormat)</c> 直接产出
-    /// <c>global::Ns.UserDto[]</c>，无需任何改写。
+    /// 参数为 <see cref="ITypeSymbol"/> 以支持数组根：数组类型的完全限定名可直接使用，无需改写。
     /// </remarks>
     private static string GetTypeOfExpression(ITypeSymbol type)
     {

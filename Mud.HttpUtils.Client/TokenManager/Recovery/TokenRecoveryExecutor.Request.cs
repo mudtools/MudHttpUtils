@@ -5,7 +5,7 @@
 // 不得利用本项目从事危害国家安全、扰乱社会秩序、侵犯他人合法权益等法律法规禁止的活动！任何基于本项目开发而产生的一切法律纠纷和责任，我们不承担任何责任！
 // -----------------------------------------------------------------------
 
-// 纯移动拆分（自 TokenRecoveryExecutor.cs 按职责拆出：请求重建/缓冲/守卫）。
+// 请求重建、缓冲与守卫相关成员（自 TokenRecoveryExecutor 按职责拆分）。
 
 using Mud.HttpUtils.Helpers;
 
@@ -28,18 +28,11 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 幂等门控 —— 该请求是否允许执行 401 重放。
+    /// 判断该请求是否允许执行 401 重放。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 放行条件（任一满足）：① 全局 <see cref="TokenRecoveryOptions.AllowNonIdempotentRecovery"/>；
-    /// ② 方法属于幂等白名单（见 <see cref="RetryableMethodPolicy"/>）；
-    /// ③ 契约级显式放行 <see cref="TokenRecoveryContext.IsRetryAllowedExplicitly"/>。
-    /// </para>
-    /// <para>
-    /// 语义与 Resilience 侧 <c>RetryGuard</c> 对齐：重试（含恢复重放）只对可安全重复执行的方法开放。
-    /// </para>
-    /// </remarks>
+    /// 任一条件满足即放行：全局允许非幂等恢复、方法属于幂等白名单、上下文显式放行。
+    /// 重放只对可安全重复执行的方法开放。</remarks>
     private bool IsRecoveryAllowedForRequest(HttpRequestMessage request, TokenRecoveryContext? recoveryContext)
     {
         if (Options.AllowNonIdempotentRecovery)
@@ -52,8 +45,7 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 读取请求上的恢复上下文。：实现已下沉到 <see cref="TokenRecoveryContext.FromRequest"/>
-    /// （恢复执行器与 URL 脱敏共用同一读取口径）。
+    /// 读取请求上的恢复上下文，与 URL 脱敏共用同一读取口径。
     /// </summary>
     private static TokenRecoveryContext? GetRecoveryContext(HttpRequestMessage request)
     => TokenRecoveryContext.FromRequest(request);
@@ -82,8 +74,7 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 令牌值净化——CR/LF 一律拒绝（防 header 注入）。
-    /// TMX-12：扩展为拒绝所有 C0 控制字符（含 \0）与 DEL，避免 FormatException 诊断歧义。
+    /// 令牌值净化：拒绝 C0 控制字符、DEL 与 CR/LF（防 header 注入）。
     /// </summary>
     private static bool IsSafeTokenValue(string? token)
     {
@@ -187,18 +178,11 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 判断内容是否"内存型"（数据已在内存中，可反复读取，无需（也无需额外）缓冲）。
+    /// 判断内容是否为内存型（数据已在内存，可反复读取，无需缓冲）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <see cref="StringContent"/> 与 <see cref="System.Net.Http.FormUrlEncodedContent"/> 均派生自
-    /// <see cref="ByteArrayContent"/>，此处显式列出仅为表达意图（可读性），不影响判定结果。
-    /// </para>
-    /// <para>
-    /// <c>System.Net.Http.Json</c> 系内容（<c>JsonContent</c> / <c>JsonStringContent</c> 等）为 internal 实现，
-    /// 无法按类型引用，故按命名空间前缀判定 —— 它们同样把已序列化字节驻留内存。
-    /// </para>
-    /// </remarks>
+    /// <see cref="ByteArrayContent"/>、<see cref="StringContent"/> 与 <see cref="System.Net.Http.FormUrlEncodedContent"/> 直接判定；
+    /// System.Net.Http.Json 系内容为 internal 实现，按命名空间前缀判定。</remarks>
     private static bool IsMemoryBackedContent(HttpContent? content)
     {
         if (content is null)
@@ -215,7 +199,7 @@ public partial class TokenRecoveryExecutor
     /// 惰性读取内存型内容的字节（仅在确实要恢复时调用）。
     /// </summary>
     /// <remarks>
-    /// 内存型内容在首次发送后仍可重复读取，故无需在发送前预读 —— 使<b>正常请求（无 401）零成本</b>。
+    /// 内存型内容在首次发送后仍可重复读取，故无需在发送前预读 —— 使正常请求（无 401）零成本。
     /// </remarks>
     private static async Task<byte[]> ReadMemoryBackedContentAsync(
     HttpContent content, CancellationToken cancellationToken)
@@ -229,24 +213,11 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// D1 三态体处理模型：读取阶段限量缓冲请求体。峰值内存 ≤ maxBytes + CopyBufferSize。
+    /// 读取阶段限量缓冲请求体，峰值内存不超过上限加一个拷贝缓冲区。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>修复 B8 首发送截断）</b>：未声明长度（chunked）且非内存型的内容<b>一律不预读</b>。
-    /// 原实现在此会读取真实流：一旦读取过程中超限即弃置缓冲并返回 null，而 <c>request.Content</c> 未被替换
-    /// ⇒ 流已被部分消费，<b>首次发送即被截断</b>（对直接暴露不可寻址流的自定义 <see cref="HttpContent"/> 尤为明显）。
-    /// 修复后此类请求体放弃 401 重放能力，但首次发送完整（该取舍已写入迁移说明）。
-    /// </para>
-    /// <para>
-    /// <b>消除无谓代价）</b>：内存型内容交由恢复时的惰性读取处理（返回 null），
-    /// 避免为低频 401 让全部正常请求承担 <c>MemoryStream</c> + <c>ToArray()</c> 双份拷贝；
-    /// 流式内容的 <see cref="MemoryStream"/> 容量按<b>实际声明长度</b>估算（原实现未声明长度时预分配 maxBytes = 1MB）。
-    /// </para>
-    /// <para>
-    /// 声明超限（Content-Length &gt; maxBytes）零缓冲直接返回 null；返回 null 时调用方仍正常发送原内容。
-    /// </para>
-    /// </remarks>
+    /// 未声明长度且非内存型的内容不预读，此类请求放弃 401 重放能力但保证首次发送完整；
+    /// 内存型内容交由恢复时的惰性读取处理；声明长度超限时零缓冲并返回 null，调用方仍正常发送原内容。</remarks>
     private const int CopyBufferSize = 8192;
 
     private async Task<byte[]?> TryBufferContentAsync(
@@ -254,7 +225,7 @@ public partial class TokenRecoveryExecutor
     {
         var declared = content.Headers.ContentLength;
 
-        // 未声明长度且非内存型 → 不预读真实流（见上方 remarks 的 B8 说明）。
+        // 未声明长度且非内存型时不预读真实流，避免部分消费后首次发送被截断。
         if (declared is null && !IsMemoryBackedContent(content))
             return null;
 
@@ -277,7 +248,7 @@ public partial class TokenRecoveryExecutor
 #endif
         // 注意：不 dispose 该流 —— ReadAsStreamAsync 返回的是 HttpContent 自有流，
         // 生命周期归 HttpContent 所有（与 LimitedContentReader 同一惯例）。
-        // R-P1-03：容量按实际声明长度估算（declared 此处必为有值），不再回退到 maxBytes。
+        // R-P1-03：容量按实际声明长度估算（declared 此处必为有值）。
         var capacity = (int)Math.Min(declared!.Value, maxBytes);
         using var buffered = capacity > 0
         ? new MemoryStream(capacity)
@@ -374,10 +345,11 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// P1.4（TK-~redirect）跨主机校验：比较原始请求与重试请求的 scheme + host + port 是否一致。
-    /// 不一致说明发生了重定向到不受信任的地址，恢复流程应放弃，避免把刷新令牌注入到第三方主机。
-    /// 任一 URI 为 null 时不认为相同。
+    /// 跨主机校验：比较原始请求与重试请求的 scheme、host 与 port。
     /// </summary>
+    /// <remarks>
+    /// 不一致说明被重定向到不受信任的地址，恢复流程应放弃，避免把刷新后的令牌注入第三方主机；任一 URI 为 null 时不视为相同。
+    /// </remarks>
     private static bool IsSameHost(Uri? original, Uri? retry)
     {
         if (original == null || retry == null)
@@ -389,11 +361,9 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// MT-05 说明：原 <c>WaitForTaskAsync</c>（等待者在自身 CT 取消时提前脱离共享刷新任务）已随
-    /// 「条目即任务」改造一并移除 —— 现在所有等待者与赢者 await 同一个 <see cref="Task"/>，
-    /// 共享刷新不受任一调用方取消影响（取消隔离语义保持一致），异常也必然被观察。
-    /// 移除后同时消除了 ns2.0 路径 <c>Task.Delay(Timeout.Infinite, ct)</c> 的取消注册滞留
+    /// 替换或追加查询参数中的令牌值。
     /// </summary>
+    /// <remarks>所有等待者与赢者 await 同一任务，共享刷新不受单个调用方取消影响。</remarks>
     private static string ReplaceQueryParameter(string? queryString, string paramName, string newValue)
     {
         var query = queryString ?? "";

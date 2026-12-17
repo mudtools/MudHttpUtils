@@ -11,21 +11,10 @@ using System.Text.Json;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 基于 IHttpClientFactory 的 EnhancedHttpClient 实现
-/// </summary>
+/// <summary>基于 <see cref="IHttpClientFactory"/> 的增强客户端。</summary>
 /// <remarks>
-/// 此类通过 IHttpClientFactory 创建 HttpClient 实例，解决了直接使用 HttpClient 导致的 Socket 耗尽和 DNS 不刷新问题。
-/// <para>
-/// 注意：IHttpClientFactory 管理 HttpClient 的生命周期，由工厂创建的 HttpClient 实例不应该被手动释放。
-/// 如果需要刷新 DNS 或更新 HttpClient 配置，请通过 IHttpClientFactory 的配置重新注册。
-/// </para>
-/// <para>
-/// M-4 验证结果：基类 <see cref="EnhancedHttpClient"/> 不实现 <c>IDisposable</c>，
-/// 因此 <see cref="HttpClientFactoryEnhancedClient"/> 不会调用 <c>HttpClient.Dispose()</c>，
-/// 不会破坏 IHttpClientFactory 的池化复用机制。此行为正确，无需修复。
-/// </para>
-/// 推荐在依赖注入场景中使用此类。
+/// HttpClient 的生命周期由工厂管理，本类不释放实例；刷新 DNS 或改配置请重新注册工厂。
+/// DI 场景应优先使用本类。线程安全。
 /// </remarks>
 public class HttpClientFactoryEnhancedClient : EnhancedHttpClient
 {
@@ -126,23 +115,10 @@ public class HttpClientFactoryEnhancedClient : EnhancedHttpClient
         return CreateWithBaseAddress(baseAddress);
     }
 
-    /// <summary>
-    /// 以新的基地址构造<b>与本实例同类型</b>的克隆。
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// [修复] 原 <see cref="WithBaseAddress(Uri)"/> 直接 <c>new HttpClientFactoryEnhancedClient(...)</c>，
-    /// 派生类调用该公开方法后会**静默丢失派生能力** —— 最典型的是
-    /// <see cref="TokenRecoveryEnhancedClient"/>（sealed）失去 401 令牌自动恢复，
-    /// 且调用点无任何编译期/运行期提示。抽出本钩子后，派生类可重写以保留自身能力。
-    /// </para>
-    /// <para>
-    /// 声明为 <c>internal virtual</c>：仅同程序集内的派生类需要重写（本类为 DI 可解析的公开类型，
-    /// 不为此扩大公开 API 面）；外部派生类仍可直接重写 <see cref="WithBaseAddress(Uri)"/>。
-    /// </para>
-    /// </remarks>
-    /// <param name="baseAddress">新的基地址（不可为 null，由调用方校验）。</param>
+    /// <summary>以新基地址构造同类型克隆。</summary>
+    /// <param name="baseAddress">新的基地址，不可为 null。</param>
     /// <returns>指向新基地址的同类型克隆。</returns>
+    /// <remarks>派生类应重写本方法以保留自身能力，否则返回的克隆会退化为基类实例。</remarks>
     internal virtual HttpClientFactoryEnhancedClient CreateWithBaseAddress(Uri baseAddress)
     => new HttpClientFactoryEnhancedClient(
     _factory,

@@ -15,32 +15,12 @@ using Mud.HttpUtils.Helpers;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌恢复执行器，封装 401 Unauthorized（默认语义）及经
-/// <see cref="ITokenInvalidationDetector"/> 识别的业务错误码失效 HTTP 200 + errcode）时的令牌刷新与请求重试逻辑。
+/// 执行令牌失效后的刷新与请求重试。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此类从 <see cref="TokenRecoveryDelegatingHandler"/> 中提取，供 Handler 管道模式和
-/// <see cref="TokenRecoveryEnhancedClient"/> 子类模式共享同一套恢复逻辑。
-/// </para>
-/// <para>工作流程：</para>
-/// <list type="number">
-/// <item>保存请求体内容（在发送前读取，避免流被消耗后无法重试）</item>
-/// <item>通过 <c>sendFunc</c> 发送请求</item>
-/// <item>如果收到失效响应（HTTP 401，或经 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 判定的业务错误码失效）：使缓存令牌失效 → 强制刷新令牌 → 构建新请求并应用令牌 → 重试</item>
-/// <item>根据 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 配置重复步骤 3，直到成功或达到最大重试次数</item>
-/// </list>
-/// <para>令牌注入模式感知：</para>
-/// <list type="bullet">
-/// <item>生成代码通过 <see cref="TokenRecoveryContext"/> 在请求属性中传递注入模式信息</item>
-/// <item>恢复执行器根据注入模式将新令牌应用到正确的位置（Header/Cookie/Query）</item>
-/// <item>若无 <see cref="TokenRecoveryContext"/>，回退到默认的 Authorization Header 行为</item>
-/// </list>
-/// <para>用户级令牌支持：</para>
-/// <list type="bullet">
-/// <item>当提供 <see cref="IUserTokenManager"/> 时，恢复流程使用用户级令牌管理器</item>
-/// <item>用户 ID 从 <see cref="TokenRecoveryContext.UserId"/> 或 <see cref="ICurrentUserContext"/> 获取</item>
-/// </list>
+/// 失效判定为 HTTP 401 或 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 判定命中；重试次数受 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 限制。
+/// 供管道模式（<see cref="TokenRecoveryDelegatingHandler"/>）与子类模式（<see cref="TokenRecoveryEnhancedClient"/>）共用；同一去重键的并发恢复共享一次刷新。
+/// 令牌注入位置取自 <see cref="TokenRecoveryContext"/>，缺失时回退 Authorization 头。
 /// </remarks>
 public partial class TokenRecoveryExecutor
 {
@@ -52,23 +32,18 @@ public partial class TokenRecoveryExecutor
     private readonly IOptionsMonitor<TokenRecoveryOptions>? _optionsMonitor;
     private readonly ILogger _logger;
 
-    // L-1：应用上下文持有器（可选）。用于在恢复链路解析出管理器后执行租户绑定守卫，
-    // 与 DefaultTokenProvider 的守卫形成闭环（此前仅令牌获取路径有守卫，恢复路径没有）。
+    // 应用上下文持有器（可选）：恢复链路解析出管理器后执行租户绑定守卫。
     private readonly IAppContextHolder? _appContextHolder;
 
-    // FIX-09：多租户选项（可选）。控制应用上下文缺失时的 fail-open/fail-closed 决策。
-    // 默认 MissingAppContextPolicy.Reject（fail-closed）；设为 FallbackToDefaultApp 可回退旧行为。
+    // 多租户选项（可选）：控制应用上下文缺失时按拒绝还是回退默认应用处理。
     private readonly MudMultiTenantOptions? _multiTenantOptions;
 
     /// <summary>
-    /// 当前生效的令牌恢复选项。优先走 IOptionsMonitor（热更新），回退静态快照。
-    /// 删除不可达的 `?? new TokenRecoveryOptions()`——每个 ctor 至少设置 _staticOptions 或 _optionsMonitor 之一。
+    /// 当前生效的令牌恢复选项：优先读 IOptionsMonitor（热更新），回退静态快照。
     /// </summary>
     private TokenRecoveryOptions Options => _optionsMonitor?.CurrentValue ?? _staticOptions!;
 
-    // 并发刷新去重：同一时间段内多个 401 只触发一次令牌刷新
-    // 刷新结果在 TTL 窗口内保留，窗口内后续 401 直接复用结果而不重新刷新
-    // 去重逻辑收敛到 RefreshDedupTable（条目即任务 + 条目数硬上限）
+    // 并发刷新去重：同一去重键的多个 401 只触发一次刷新，结果在 TTL 窗口内复用。
     private readonly RefreshDedupTable _credentialRefreshTasks;
     private readonly RefreshDedupTable _userRefreshTasks;
 
@@ -85,13 +60,11 @@ public partial class TokenRecoveryExecutor
     /// <param name="options">令牌恢复配置选项（可选）。</param>
     /// <param name="logger">日志记录器（可选）。</param>
     /// <param name="appContextHolder">
-    /// L-1：应用上下文持有器（可选）。提供时，恢复链路解析出的令牌管理器会先执行
-    /// <c>BindTenantGuard(当前 appKey)</c> 租户绑定守卫；为 null 或当前无应用上下文时跳过（与既有行为一致）。
+    /// 应用上下文持有器（可选）。提供时，恢复链路解析出的管理器先执行租户绑定守卫；为 null 或无当前上下文时跳过。
     /// </param>
     /// <remarks>
-    /// TMX-19（P0）：internal —— 容器默认构造选择要求「IOptionsMonitor 快照两族构造不同时公开」，
-    /// 否则同元数构造均可满足时 DI 解析抛 "The following constructors are ambiguous"。
-    /// 快照路径经本类内部/同程序集 <see cref="TokenRecoveryDelegatingHandler"/> 使用。
+    /// internal：与带 <see cref="IOptionsMonitor{T}"/> 的重载元数相同，同时公开会使 DI 解析抛「构造不明确」异常。
+    /// 快照路径仅供本程序集的 <see cref="TokenRecoveryDelegatingHandler"/> 使用。
     /// </remarks>
     internal TokenRecoveryExecutor(
     ITokenManager tokenManager,
@@ -106,7 +79,7 @@ public partial class TokenRecoveryExecutor
         _appContextHolder = appContextHolder;
         _multiTenantOptions = multiTenantOptions;
 
-        // R-P3-02②：上限以委托读取 Options 热值（而非构造期快照），使 MaxDedupEntries 的配置变更即时生效。
+        // 上限以委托读取 Options 热值，使 MaxDedupEntries 的配置变更即时生效。
         _credentialRefreshTasks = new RefreshDedupTable(() => Options.MaxDedupEntries);
         _userRefreshTasks = new RefreshDedupTable(() => Options.MaxDedupEntries);
     }
@@ -131,20 +104,20 @@ public partial class TokenRecoveryExecutor
         _appContextHolder = appContextHolder;
         _multiTenantOptions = multiTenantOptions;
 
-        // R-P3-02②：上限以委托读取 Options 热值（IOptionsMonitor 路径下配置变更后立即采用新上限）。
+        // 上限以委托读取 Options 热值（IOptionsMonitor 路径下配置变更后立即采用新上限）。
         _credentialRefreshTasks = new RefreshDedupTable(() => Options.MaxDedupEntries);
         _userRefreshTasks = new RefreshDedupTable(() => Options.MaxDedupEntries);
     }
 
     /// <summary>
-    /// 初始化令牌恢复执行器（支持用户级令牌恢复 + 配置热更新）。
+    /// 初始化令牌恢复执行器（用户级恢复 + 配置热更新）。
     /// </summary>
     /// <param name="tokenManager">令牌管理器，用于刷新和失效令牌。</param>
     /// <param name="userTokenManager">用户令牌管理器，用于用户级令牌恢复（可选）。</param>
     /// <param name="currentUserContext">当前用户上下文，用于获取用户 ID（可选）。</param>
     /// <param name="optionsMonitor">令牌恢复配置选项监视器，支持热更新。</param>
     /// <param name="logger">日志记录器（可选）。</param>
-    /// <param name="managerRegistry">SR-M6（P2.4，D9）：令牌管理器注册表（可选）。</param>
+    /// <param name="managerRegistry">令牌管理器注册表（可选）。</param>
     /// <param name="appContextHolder">应用上下文持有器（可选），用于恢复链路的租户绑定守卫。</param>
     public TokenRecoveryExecutor(
     ITokenManager tokenManager,
@@ -178,11 +151,10 @@ public partial class TokenRecoveryExecutor
     /// <param name="currentUserContext">当前用户上下文，用于获取用户 ID（可选）。</param>
     /// <param name="options">令牌恢复配置选项（可选）。</param>
     /// <param name="logger">日志记录器（可选）。</param>
-    /// <param name="managerRegistry">SR-M6（P2.4，D9）：令牌管理器注册表（可选）。非空时按
-    /// TokenRecoveryContext.TokenManagerKey 路由到正确管理器；解析失败回退注入实例 + Warning。</param>
+    /// <param name="managerRegistry">令牌管理器注册表（可选）。非空时按
+    /// <see cref="TokenRecoveryContext"/> 中的管理器键路由；解析失败回退注入实例并记 Warning。</param>
     /// <param name="appContextHolder">应用上下文持有器（可选），用于恢复链路的租户绑定守卫。</param>
-    /// <remarks>P0）：internal（快照路径），理由见 <see cref="TokenRecoveryExecutor(ITokenManager, TokenRecoveryOptions?, ILogger?, IAppContextHolder?)"/>；
-    /// 外部请改用 IOptionsMonitor 重载（热更新）。</remarks>
+    /// <remarks>internal（快照路径），理由见唯一公共构造的说明；外部请使用 IOptionsMonitor 重载。</remarks>
     internal TokenRecoveryExecutor(
     ITokenManager tokenManager,
     IUserTokenManager? userTokenManager,
@@ -211,9 +183,8 @@ public partial class TokenRecoveryExecutor
     Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendFunc,
     CancellationToken cancellationToken)
     {
-        // I2重入熔断：刷新期间发出的 HTTP 请求不得再触发恢复 ——
-        // 否则令牌端点的 401 会重新进入本执行器、命中同一去重键的在途条目并 await 自身 → 永久挂起。
-        // 置于最前（早于 Options.Enabled 判定）：熔断是安全性约束，不受功能开关影响。
+        // 重入熔断：刷新期间发出的 HTTP 请求不得再触发恢复，否则令牌端点的 401 会命中同一去重键的在途条目并等待自身。
+        // 置于 Options.Enabled 判定之前：熔断是安全约束，不受功能开关影响。
         if (TokenRefreshAmbient.InRefresh)
         {
             MudHttpClientLog.TokenRecoverySkippedDuringRefresh(_logger, request.Method.Method);
@@ -229,17 +200,15 @@ public partial class TokenRecoveryExecutor
         if (!ShouldAttemptRecovery(request, recoveryContext))
             return await sendFunc(request, cancellationToken).ConfigureAwait(false);
 
-        // R-P1-04（幂等门控）：非幂等方法默认不做 401 重放 —— 重放 POST/PATCH 可能造成
-        // 重复下单 / 重复扣款等业务副作用，而 2.0.x 对任意方法自动重放。
-        // 门控置于缓冲之前：被门控拒绝的请求不应承担任何缓冲代价（的性能目标）。
+        // 幂等门控：非幂等方法默认不做 401 重放，避免重复下单、重复扣款等副作用。
+        // 门控置于缓冲之前：被拒绝的请求不承担任何缓冲代价。
         if (!IsRecoveryAllowedForRequest(request, recoveryContext))
         {
             MudHttpClientLog.TokenRecoverySkippedNonIdempotent(_logger, request.Method.Method);
             return await sendFunc(request, cancellationToken).ConfigureAwait(false);
         }
 
-        // D1 修订：三态体处理模型——缓冲只判定"能否缓冲"，不做任何提前返回。
-        // 不可缓冲的请求体仍正常发送，仅放弃 401 重试（禁止重试 ≠ 禁止发送）。
+        // 三态体处理：缓冲只判定能否缓冲，不提前返回。不可缓冲的请求体仍正常发送，仅放弃 401 重试。
         var maxCachedRequestBodySize = Options.MaxCachedRequestBodyBytes;
         byte[]? contentBytes = null;
 
@@ -255,8 +224,8 @@ public partial class TokenRecoveryExecutor
             bodyReplayable = contentBytes != null || IsMemoryBackedContent(request.Content);
         }
 
-        // 缓冲成功且**原内容已被消费**时回填请求内容，保证首次发送与重试同源（P2）。
-        // 内存型内容的原实例仍可重读，无需回填 —— 既省去一次拷贝，也避免释放调用方拥有的 HttpContent。
+        // 缓冲成功且原内容已被消费时回填请求内容，保证首次发送与重试同源；
+        // 内存型内容可重读，无需回填，也避免释放调用方拥有的 HttpContent。
         if (contentBytes != null && !IsMemoryBackedContent(request.Content!))
         {
             var original = request.Content!;
@@ -270,21 +239,18 @@ public partial class TokenRecoveryExecutor
                 buffered.Headers.TryAddWithoutValidation(h.Key, h.Value);
             }
 
-            // TMX-13：保留上传进度语义（前序 T3 转正）——若原内容为 ProgressableStreamContent，
-            // 以同一 IProgress<long> 与 bufferSize 重新包装缓冲体。
+            // 保留上传进度语义：原内容为 ProgressableStreamContent 时按同一进度回调与缓冲大小重新包装。
             request.Content = original is ProgressableStreamContent p ? p.Rebind(buffered) : buffered;
 
-            // 所有权转移——原内容已被 TryBufferContentAsync 读至 EOF 且不再被引用，
-            // 由本流程负责释放（否则其包裹的流永不关闭——ProgressableStreamContent.Dispose 会释放内层内容）
+            // 所有权转移：原内容已读至 EOF 且不再被引用，由本流程负责释放。
             original.Dispose();
         }
 
         // 无条件发送原请求（不可缓冲也必须发送）
         var response = await sendFunc(request, cancellationToken).ConfigureAwait(false);
 
-        // R-P1-01（所有权栅栏）：IsTokenInvalidAsync 会把 OperationCanceledException 原样重抛
-        // （见其 try/catch），此时下方所有 `return response` 分支均不可达 ⇒ 原始 401 响应及其连接流泄漏。
-        // 这里以单一栅栏统一兜底，避免在 14 个返回分支上逐处补 Dispose 而再次遗漏。
+        // 所有权栅栏：失效判定会把取消异常原样重抛，此时下方返回分支均不可达，
+        // 统一在此释放原始 401 响应，避免连接流泄漏。
         HttpResponseMessage recovered;
         try
         {
@@ -311,16 +277,16 @@ public partial class TokenRecoveryExecutor
     }
 
     /// <summary>
-    /// 401 恢复主体（从所有权栅栏中抽出的原 <c>ExecuteAsync</c> 后半段）。
+    /// 401 恢复主体。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>返回约定</b>：所有"不恢复 / 恢复失败 / 恢复耗尽"路径返回<b>原始 <paramref name="response"/></b>
+    /// 返回约定：所有"不恢复 / 恢复失败 / 恢复耗尽"路径返回原始 <paramref name="response"/>
     /// （所有权仍归调用方，调用方可继续读取真实 401 的响应体）；仅"恢复成功"路径返回新的重试响应。
     /// 调用方以 <see cref="object.ReferenceEquals"/> 判定是否发生替换，并据此决定原始响应的释放。
     /// </para>
     /// <para>
-    /// <b>异常约定</b>：本方法不得吞掉异常（取消必须沿原路径上抛），异常路径的原始响应释放由调用方栅栏负责。
+    /// 异常约定：本方法不得吞掉异常（取消必须沿原路径上抛），异常路径的原始响应释放由调用方栅栏负责。
     /// </para>
     /// </remarks>
     /// <returns>恢复成功的新响应；否则返回原始响应本身。</returns>
@@ -333,12 +299,11 @@ public partial class TokenRecoveryExecutor
     Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendFunc,
     CancellationToken cancellationToken)
     {
-        // 记录本次发送后的最终落点 URI（BCL 在每次 30x 重定向后更新 response.RequestMessage.RequestUri）。
-        // 原实现比较 request.RequestUri 与由它克隆出的 retryRequest.RequestUri —— 两者同源，校验恒真形同虚设。
+        // 记录本次发送后的最终落点 URI（每次 30x 重定向后由 BCL 更新），
+        // 与原始请求 URI 比较以识别跨主机重定向。
         var finalUri = response.RequestMessage?.RequestUri ?? request.RequestUri;
 
-        // WX-01：统一失效判定点（首次响应）——默认语义仅 HTTP 401；注册判定器后追加
-        // 「HTTP 200 + 业务错误码」语义（ShouldInspect 预过滤 + 按需响应体捕获，见 IsTokenInvalidAsync）。
+        // 统一失效判定点（首次响应）：默认仅 HTTP 401；注册判定器后追加「HTTP 200 + 业务错误码」语义。
         if (!await IsTokenInvalidAsync(response, request, cancellationToken).ConfigureAwait(false))
             return response;
 
@@ -349,18 +314,18 @@ public partial class TokenRecoveryExecutor
         {
             MudHttpClientLog.TokenRecoveryRedirectDetected(
             _logger, request.RequestUri?.Host, finalUri?.Host);
-            return response; // D3：返回真实 401
+            return response; // 返回真实 401
         }
 
-        // 不具备无损重放能力的带体请求 → 返回真实 401，不重试、不伪造（D3）
+        // 不具备无损重放能力的带体请求返回真实 401，不重试、不伪造
         if (!bodyReplayable)
         {
             MudHttpClientLog.TokenRecoveryBodyNotRecoverable(
             _logger, request.Content?.Headers.ContentLength);
-            return response; // D3：保留真实响应
+            return response; // 保留真实响应
         }
 
-        // 内存型内容的**惰性缓冲** —— 仅在确实要恢复时才读取，正常请求（无 401）零成本。
+        // 内存型内容的惰性缓冲：仅在确实要恢复时才读取，正常请求零成本。
         // 流式内容已在缓冲阶段取到字节（contentBytes != null），此处只处理"内存型 + 未预读"的组合。
         var replayBytes = contentBytes;
         if (replayBytes == null && request.Content != null)
@@ -384,14 +349,13 @@ public partial class TokenRecoveryExecutor
             catch (Exception ex)
             {
                 MudHttpClientLog.TokenInvalidationDetectionFailed(_logger, "MemoryBackedContentRead", ex);
-                return response; // D3：读取失败即放弃恢复，返回真实 401
+                return response; // 读取失败即放弃恢复，返回真实 401
             }
         }
 
-        // userId 一致性校验 + 上下文 UserId 回退：
-        // ① TokenRecoveryContext.UserId 取自请求属性（中间层可灌入不可信输入）——与受信的
-        // ICurrentUserContext.UserId 不一致即拒绝（失败安全，防任意用户令牌读取原语）；
-        // ② 请求未携带恢复上下文但当前用户上下文有 UserId 时，补全用户级恢复路径（激活原死代码承诺）。
+        // userId 一致性校验与上下文回退：
+        // 请求属性中的 UserId 视为不可信输入，与受信的当前用户上下文不一致即拒绝（防任意用户令牌读取）；
+        // 请求未携带恢复上下文但当前用户上下文有 UserId 时，补全用户级恢复路径。
         // 上下文缺席（后台任务等场景）不拦截。
         var contextUserId = recoveryContext?.UserId ?? _currentUserContext?.UserId;
         if (!string.IsNullOrEmpty(contextUserId))
@@ -401,46 +365,44 @@ public partial class TokenRecoveryExecutor
             && !string.Equals(principalUserId, contextUserId, StringComparison.Ordinal))
             {
                 MudHttpClientLog.UserTokenIdentityMismatch(_logger, principalUserId!, contextUserId!);
-                return response; // D3：不一致即拒绝——返回真实 401，不触发任何刷新
+                return response; // 不一致即拒绝，返回真实 401，不触发任何刷新
             }
 
             if (recoveryContext == null)
             {
-                // SR-L2：无显式上下文但上下文有 UserId → 构造用户级恢复上下文
+                // 无显式上下文但当前用户上下文有 UserId 时，构造用户级恢复上下文
                 recoveryContext = new TokenRecoveryContext { UserId = contextUserId };
             }
         }
 
         var isUserTokenRecovery = recoveryContext != null && !string.IsNullOrEmpty(recoveryContext.UserId);
 
-        // P2.5（TK-07）：优先使用请求上下文中显式写入的 TokenManagerKey 作为管理器定位键与可观测性维度；
-        // 未显式指定时回退到注入管理器类型的短名推断（保持旧行为）。
+        // 优先使用请求上下文中显式写入的管理器键作为定位键与可观测维度；
+        // 未显式指定时回退到管理器类型短名。
         var tokenManagerKey = !string.IsNullOrEmpty(recoveryContext?.TokenManagerKey)
         ? recoveryContext!.TokenManagerKey
         : (isUserTokenRecovery
         ? _userTokenManager?.GetType().Name
         : _tokenManager.GetType().Name);
 
-        // P1.4（TK-06）fail-fast：用户级令牌恢复但未配置用户令牌管理器时，
-        // 不得静默回退到租户令牌（会造成凭据错配），直接返回 401。
+        // fail-fast：用户级恢复但未注册用户令牌管理器时不回退租户令牌（避免凭据错配），直接返回 401。
         if (isUserTokenRecovery && _userTokenManager == null)
         {
             MudHttpClientLog.UserTokenRefreshFailed(_logger, recoveryContext!.UserId!,
             new InvalidOperationException("请求需要用户级令牌恢复，但未注册用户令牌管理器（IUserTokenManager）。"));
-            return response; // D3：返回真实 401
+            return response; // 返回真实 401
         }
 
-        // SR-M6（P2.4，D9）注册表路由：解析一次、全链路复用（失效+刷新+重试走同一管理器实例）。
-        // 解析失败回退注入实例 + Warning（不 fail-fast——生成器默认键场景的 401 恢复可用性优先）；
-        // 用户级恢复解析到非 IUserTokenManager 时同样回退（绝不用租户管理器执行用户级恢复）。
-        // L-1：解析结果若被租户绑定守卫拒绝则返回 null（已记结构化告警）→ 与其它恢复失败分支一致返回真实 401。
+        // 注册表路由：解析一次、全链路复用（失效、刷新与重试走同一管理器实例）。
+        // 解析失败回退注入实例并记 Warning；用户级恢复解析到非用户级管理器时同样回退。
+        // 解析结果被租户绑定守卫拒绝时返回 null（已记结构化告警），与其他失败分支一致返回真实 401。
         var resolvedCredentialManager = ResolveManager(recoveryContext);
         if (resolvedCredentialManager == null)
-            return response; // D3：返回服务端真实 401
+            return response; // 返回服务端真实 401
 
         var resolvedUserManager = isUserTokenRecovery ? ResolveUserManager(recoveryContext) : null;
         if (isUserTokenRecovery && resolvedUserManager == null)
-            return response; // D3：租户守卫拒绝用户令牌管理器
+            return response; // 租户守卫拒绝用户令牌管理器
 
         // 创建令牌恢复子 Activity（mud.token.recovery）
         var recoveryActivity = MudHttpActivitySource.Instance.HasListeners()
@@ -456,11 +418,10 @@ public partial class TokenRecoveryExecutor
         {
             for (var retry = 0; retry < Options.RecoveryMaxRetries; retry++)
             {
-                // P1.4（TK-03）URI 脱敏：防止 Path/Query 注入模式令牌随日志泄漏
+                // URI 脱敏：防止 Path/Query 注入模式的令牌随日志泄漏
                 MudHttpClientLog.TokenRecoveryAttempting(_logger, retry + 1, Options.RecoveryMaxRetries, request.Method.Method, RedactForLog(request, recoveryContext));
 
-                // 首轮之后的刷新必须绕过「结果复用窗口」——首轮所得的令牌已被服务端判为无效，
-                // 窗口内复用同一结果不会产生任何新令牌（的窗口语义仅适用于并发 401 去重）。
+                // 首轮之后的刷新必须绕过结果复用窗口：首轮所得的令牌已被服务端判为无效，复用不会产出新令牌。
                 var forceRefresh = retry > 0;
                 string? newToken = null;
 
@@ -474,7 +435,7 @@ public partial class TokenRecoveryExecutor
                     catch (Exception ex)
                     {
                         MudHttpClientLog.UserTokenRefreshFailed(_logger, recoveryContext!.UserId!, ex);
-                        return response; // D3：返回真实 401
+                        return response; // 返回真实 401
                     }
                 }
                 else
@@ -487,14 +448,14 @@ public partial class TokenRecoveryExecutor
                     catch (Exception ex)
                     {
                         MudHttpClientLog.TokenRefreshFailedInRecovery(_logger, ex);
-                        return response; // D3：返回真实 401
+                        return response; // 返回真实 401
                     }
                 }
 
                 if (string.IsNullOrEmpty(newToken))
                 {
                     MudHttpClientLog.TokenRefreshReturnedEmpty(_logger);
-                    return response; // D3：返回真实 401
+                    return response; // 返回真实 401
                 }
 
                 var retryRequest = BuildRetryRequest(request, replayBytes, recoveryContext);
@@ -506,7 +467,7 @@ public partial class TokenRecoveryExecutor
                 {
                     MudHttpClientLog.TokenRecoveryHostMismatch(_logger, retryRequest.RequestUri?.Host, finalUri?.Host);
                     if (retryRequest != request) retryRequest.Dispose();
-                    return response; // D3：返回真实 401
+                    return response; // 返回真实 401
                 }
 
                 // 令牌值净化 + 注入异常归一
@@ -516,7 +477,7 @@ public partial class TokenRecoveryExecutor
                     if (!IsSafeTokenValue(newToken))
                     {
                         MudHttpClientLog.TokenInjectionUnsupported(_logger, $"CRLF_in_token");
-                        return response; // D3：返回真实 401
+                        return response; // 返回真实 401
                     }
                     applied = ApplyTokenToRequest(retryRequest, newToken!, recoveryContext);
                 }
@@ -529,7 +490,7 @@ public partial class TokenRecoveryExecutor
                 {
                     MudHttpClientLog.TokenInjectionUnsupported(_logger, recoveryContext?.InjectionMode.ToString() ?? "default");
                     if (retryRequest != request) retryRequest.Dispose();
-                    return response; // D3：返回真实 401
+                    return response; // 返回真实 401
                 }
 
                 HttpResponseMessage retryResponse;
@@ -575,7 +536,7 @@ public partial class TokenRecoveryExecutor
             // TK-03）URI 脱敏
             MudHttpClientLog.TokenRecoveryExhausted(_logger, Options.RecoveryMaxRetries, request.Method.Method, RedactForLog(request, recoveryContext));
 
-            return response; // D3：恢复耗尽，返回真实 401
+            return response; // 恢复耗尽，返回真实 401
         }
         finally
         {

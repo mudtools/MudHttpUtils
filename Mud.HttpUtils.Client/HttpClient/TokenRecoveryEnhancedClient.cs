@@ -11,36 +11,22 @@ using System.Text.Json;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 支持令牌恢复的 EnhancedHttpClient 实现。
-/// </summary>
+/// <summary>支持令牌失效自动恢复的增强客户端。</summary>
 /// <remarks>
-/// 此类在 <see cref="HttpClientFactoryEnhancedClient"/> 基础上，通过重写
-/// <see cref="EnhancedHttpClient.SendCoreAsync"/> 方法，在 HTTP 请求收到 401 响应时
-/// 自动刷新令牌并重试。
-/// <para>
-/// 相比通过 <c>AddHttpMessageHandler</c> 注册 <see cref="TokenRecoveryDelegatingHandler"/>，
-/// 此方案将恢复逻辑从 Handler 管道层提升到 EnhancedHttpClient 层，
-/// 避免了 IHttpClientFactory Handler 管道构建时的循环依赖问题。
-/// </para>
-/// <para>
-/// 主要用于多应用/多租户场景（如 Mud.Feishu），其中 HttpClient 的创建与 TokenManager 的创建
-/// 存在循环依赖，无法在 Handler 管道构建阶段解析 TokenManager。
-/// </para>
+/// 收到 401 时经 <see cref="TokenRecoveryExecutor"/> 刷新令牌并重试，恢复逻辑位于客户端层而非 Handler 管道，
+/// 避免 HttpClient 与令牌管理器的循环依赖。适合多应用、多租户场景。
 /// </remarks>
 public sealed class TokenRecoveryEnhancedClient : HttpClientFactoryEnhancedClient
 {
     private readonly TokenRecoveryExecutor _recoveryExecutor;
 
-    /// <summary>
-    /// 初始化支持令牌恢复的 EnhancedHttpClient 实例。
-    /// </summary>
-    /// <param name="factory">IHttpClientFactory 实例</param>
-    /// <param name="clientName">Named HttpClient 名称</param>
-    /// <param name="recoveryExecutor">令牌恢复执行器</param>
-    /// <param name="encryptionProvider">加密提供器（可选）</param>
-    /// <param name="options">配置选项（可选）</param>
-    /// <exception cref="ArgumentNullException">factory、clientName 或 recoveryExecutor 为 null</exception>
+    /// <summary>创建令牌恢复客户端实例。</summary>
+    /// <param name="factory"><see cref="IHttpClientFactory"/> 实例。</param>
+    /// <param name="clientName">命名 HttpClient 名称。</param>
+    /// <param name="recoveryExecutor">令牌恢复执行器。</param>
+    /// <param name="encryptionProvider">加密提供器，可选。</param>
+    /// <param name="options">配置选项，可选。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="factory"/>、<paramref name="clientName"/> 或 <paramref name="recoveryExecutor"/> 为 null。</exception>
     public TokenRecoveryEnhancedClient(
     IHttpClientFactory factory,
     string clientName,
@@ -66,22 +52,16 @@ public sealed class TokenRecoveryEnhancedClient : HttpClientFactoryEnhancedClien
         cancellationToken);
     }
 
-    /// <summary>
-    /// [修复] 供 <see cref="CreateWithBaseAddress"/> 构造同类型克隆使用的内部构造。
-    /// </summary>
-    /// <remarks>
-    /// 刻意声明为 <c>internal</c> 而非 <c>public</c>：本类可被 DI 解析，新增 public 构造重载会引入
-    /// 构造歧义（见 CHANGELOG 的 正是为消除
-    /// "The following constructors are ambiguous" 而把非主构造降级为 internal）。
-    /// </remarks>
-    /// <param name="factory">IHttpClientFactory 实例</param>
-    /// <param name="clientName">Named HttpClient 名称</param>
-    /// <param name="recoveryExecutor">令牌恢复执行器</param>
-    /// <param name="encryptionProvider">加密提供器（可选）</param>
-    /// <param name="options">配置选项</param>
-    /// <param name="overrideBaseAddress">覆盖的基地址</param>
-    /// <param name="jsonOptions">JSON 序列化选项（可选）</param>
-    /// <param name="contentSerializer">HTTP 内容序列化器（可选）</param>
+    /// <summary>供同类型克隆使用的内部构造。</summary>
+    /// <param name="factory"><see cref="IHttpClientFactory"/> 实例。</param>
+    /// <param name="clientName">命名 HttpClient 名称。</param>
+    /// <param name="recoveryExecutor">令牌恢复执行器。</param>
+    /// <param name="encryptionProvider">加密提供器，可选。</param>
+    /// <param name="options">配置选项。</param>
+    /// <param name="overrideBaseAddress">覆盖的基地址。</param>
+    /// <param name="jsonOptions">JSON 序列化选项，可选。</param>
+    /// <param name="contentSerializer">内容序列化器，可选。</param>
+    /// <remarks>声明为 internal 以免 DI 激活时出现构造函数二义性。</remarks>
     internal TokenRecoveryEnhancedClient(
     IHttpClientFactory factory,
     string clientName,

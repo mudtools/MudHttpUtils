@@ -9,42 +9,15 @@ namespace Mud.HttpUtils;
 
 
 /// <summary>
-/// 官方<b>迁移期</b>双读编解码器 —— 供从「绝对毫秒戳」旧形态（两下游私有 codec 各自发明的
-/// <c>{expireMs}|{token}</c> 存量数据）迁移到官方默认形态 <c>{expiresInSeconds}|{token}</c> 的下游使用。
+/// 兼容读取绝对毫秒戳旧格式的迁移期编解码器。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>生命周期定位：迁移期组件</b>。旧数据按条目自然过期收敛（最长一个令牌 TTL 周期）后，
-/// 应切回 <see cref="DefaultTokenStoreCodec"/>；官方 README 给出
-/// 「迁移期配置 → 收敛验证（SCAN 抽样值形态）→ 切回默认」三步指引。
-/// </para>
-/// <para>
-/// <b>对表裁决</b>：<see cref="Encode"/> 与 <see cref="DefaultTokenStoreCodec"/> 逐字节一致
-/// （单写相对秒，委托默认实例实现，杜绝复制粘贴漂移）——不违反「官方不提供绝对戳变体」裁决；
-/// 仅 <see cref="Decode"/> 做双读。
-/// </para>
-/// <para>
-/// <b>Decode 双读判别</b>（启发式，阈值可参数化）：
-/// <list type="bullet">
-/// <item><description>前导数值 ≥ 阈值（默认 10^10，两下游实测钉死：毫秒时间戳 13 位 ≈ 1.7×10^12、
-/// 相对秒 ≤ 10 位且实际不超过数年 ≈ 10^8）→ 判为<b>旧绝对毫秒戳</b>，按
-/// <c>expiresAtMs - now</c> 换算剩余秒投影（<b>floor 取整</b>：已过期旧值投影为负数，
-/// 不会被「无 TTL 信息 = 0」语义吞掉）。</description></item>
-/// <item><description>前导数值 &lt; 阈值 → 相对秒直读（与默认 codec 行为一致）。</description></item>
-/// <item><description>内建判别失败（无分隔符 / 非数值前导段）→ 回调 <see cref="ILegacyFormatProbe"/>
-/// 钩子；无钩子或钩子也失败 → 返回 <c>null</c>（miss，不抛异常）。</description></item>
-/// </list>
-/// </para>
-/// <para>
-/// <b>已知局限（文档钉死）</b>：若下游旧格式为「绝对<b>秒</b>戳」（10 位 ≈ 1.7×10^9 &lt; 阈值），
-/// 会被误判为相对秒 —— 该情形请经 <see cref="ILegacyFormatProbe"/> 显式接管；
-/// 相对秒实际不可能达到阈值量级（≈ 317 年），无反向误判面。
-/// </para>
+/// 仅 <see cref="Decode"/> 做双读：前导数值达到阈值按绝对毫秒戳换算剩余秒，否则按相对秒直读，无法判别时委托 <see cref="ILegacyFormatProbe"/>，仍失败则返回 null。写入与 <see cref="DefaultTokenStoreCodec"/> 一致。
 /// </remarks>
 public sealed class MigrationTokenStoreCodec : ITokenStoreCodec
 {
     /// <summary>
-    /// 旧绝对毫秒戳判别阈值的默认值（10^10）：≥ 该值判为旧格式，&lt; 该值判为相对秒。
+    /// 旧绝对毫秒戳的判别阈值默认值：大于等于该值判为旧格式，否则判为相对秒。
     /// </summary>
     public const long DefaultLegacyAbsoluteMillisecondsThreshold = 100_000_000_000L;
 
@@ -97,7 +70,7 @@ public sealed class MigrationTokenStoreCodec : ITokenStoreCodec
     /// <inheritdoc />
     /// <remarks>
     /// 双读判别规则见类型 remarks；非法格式返回 <c>null</c>（miss，不抛异常）。
-    /// v2 信封前缀形态<b>不参与</b>旧格式量级判别（自描述值不可能来自「旧绝对毫秒戳」旧形态），
+    /// v2 信封前缀形态不参与旧格式量级判别（自描述值不可能来自「旧绝对毫秒戳」旧形态），
     /// 直接由新格式 codec 解析，杜绝量级启发式误伤。
     /// </remarks>
     public (string? Token, long ExpiresInSeconds)? Decode(string? encoded)

@@ -9,27 +9,13 @@ using System.Collections.Concurrent;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// <see cref="IAppHttpClientFactory{TAppContext}"/> 的默认实现：按 <c>{前缀}-{appKey}</c> 约定命名、
-/// 经既有工厂能力创建、按 appKey 缓存、支持按应用失效。
-/// </summary>
+/// <summary>按应用上下文创建并缓存客户端。</summary>
 /// <remarks>
-/// <para>
-/// 两条创建路径（容器中是否注册 <see cref="TokenRecoveryExecutor"/> 决定）：
-/// <list type="bullet">
-/// <item><b>已注册恢复执行器</b>：经 <c>CreateTokenRecoveryClient</c> 创建带 401/业务错误码自动恢复能力的
-/// <c>TokenRecoveryEnhancedClient</c>（复用既有能力，不复制装配逻辑）；命名客户端若已注册，其 handler /
-/// 超时等配置仍经 <c>IHttpClientFactory</c> 生效。</item>
-/// <item><b>未注册</b>：经 <see cref="IEnhancedHttpClientFactory.CreateClient"/> 解析约定命名的客户端
-/// （要求宿主已注册该命名客户端；未注册时抛 <see cref="InvalidOperationException"/>，消息指向注册入口）。</item>
-/// </list>
-/// </para>
-/// <para>
-/// 缓存语义：同一 appKey 返回同一实例；并发首次访问最坏情况各创建一次（良性竞态，后完成者胜出入库）。
-/// <see cref="Invalidate"/> 同时清理本缓存并尽力失效命名客户端缓存（宿主侧 <c>IEnhancedHttpClientFactory</c>）。
-/// </para>
+/// 客户端名由前缀与应用键拼接而成；容器已注册 <see cref="TokenRecoveryExecutor"/> 时创建带令牌恢复能力的客户端，
+/// 否则解析同名命名客户端（未注册时抛 <see cref="InvalidOperationException"/>）。
+/// 同一 appKey 返回同一实例，<see cref="Invalidate"/> 清理本缓存。线程安全。
 /// </remarks>
-/// <typeparam name="TAppContext">应用上下文类型（须实现 <see cref="IMudAppContext"/>）。</typeparam>
+/// <typeparam name="TAppContext">应用上下文类型，须实现 <see cref="IMudAppContext"/>。</typeparam>
 public sealed class AppHttpClientFactory<TAppContext> : IAppHttpClientFactory<TAppContext>
  where TAppContext : IMudAppContext
 {

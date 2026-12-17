@@ -8,7 +8,7 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌<b>存储值编解码</b>约定 —— 把"过期戳 + 令牌"这一事实契约从各下游的私有发明
+/// 令牌存储值编解码约定 —— 把"过期戳 + 令牌"这一事实契约从各下游的私有发明
 /// 上收为库内可替换的正式抽象。
 /// </summary>
 /// <remarks>
@@ -19,7 +19,7 @@ namespace Mud.HttpUtils;
 /// <see cref="DefaultTokenStoreCodec"/> 作为与既有形态等价的内建实现。
 /// </para>
 /// <para>
-/// <b>实现契约</b>：<see cref="Encode"/> 对空令牌应返回 <c>null</c>（墓碑语义：不写入持久层）；
+/// 实现契约：<see cref="Encode"/> 对空令牌应返回 <c>null</c>（墓碑语义：不写入持久层）；
 /// <see cref="Decode"/> 对 <c>null</c>/空白/非法格式应返回 <c>null</c>（不得抛异常）。
 /// </para>
 /// </remarks>

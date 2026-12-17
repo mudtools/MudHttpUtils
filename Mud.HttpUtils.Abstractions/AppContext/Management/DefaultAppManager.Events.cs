@@ -21,7 +21,7 @@ public partial class DefaultAppManager<TAppContext>
     /// </summary>
     /// <param name="e">事件参数。</param>
     /// <remarks>
-    /// B4：逐订阅者隔离，避免单个订阅者异常把"已提交的状态变更"表现为"注册失败"。
+    /// 逐订阅者隔离：单个订阅者异常不影响注册表状态，异常经诊断委托上报。
     /// </remarks>
     protected virtual void OnConfigurationChanged(AppConfigurationChangedEventArgs e)
     {
@@ -44,24 +44,16 @@ public partial class DefaultAppManager<TAppContext>
     }
 
     /// <summary>
-    /// <see cref="AppInstantiated"/> 事件（评审收敛后的唯一新增生命周期事件）。
+    /// 懒加载应用完成实例化事件。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>事件面收敛</b>：Reconfigured/Removed 语义由既有 <see cref="ConfigurationChanged"/>
-    /// （Added/Updated/Removed）承载，本事件只补「惰性工厂首滚」这一现有事件面缺失的真实时机 ——
-    /// 避免双通道双发（下游迁移须维护两套订阅）。
-    /// </para>
-    /// <para>
-    /// <b>语义</b>：仅在懒加载项<b>真实实例化成功</b>时发布（严格后于 <c>_registry.Add</c>，
-    /// 保证处理器内可见已注册上下文；同一次实例化恰好发布一次）；不触发懒加载（本事件本就由
-    /// 实例化触发，无额外副作用）；处理器异常隔离（吞异常 + <see cref="AppManagerDiagnostics.SubscriberFailed"/>），
-    /// 不影响实例化结果与注册路径。
-    /// </para>
+    /// 仅在懒加载项实例化成功时发布，晚于注册完成，处理器内可见已注册上下文；同一次实例化只发布一次。
+    /// 事件不触发实例化；处理器异常被隔离并经诊断委托上报，不影响实例化结果。
+    /// 应用的新增、替换与移除由 <see cref="ConfigurationChanged"/> 承载。
     /// </remarks>
     public event EventHandler<AppInstantiatedEventArgs>? AppInstantiated;
 
-    /// <summary>发布 <see cref="AppInstantiated"/>（订阅者异常隔离，不影响实例化路径）。</summary>
+    /// <summary>发布实例化事件，订阅者异常被隔离。</summary>
     protected virtual void OnAppInstantiated(string appKey, TAppContext context)
     {
         var handlers = AppInstantiated;

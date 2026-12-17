@@ -12,33 +12,16 @@ using Mud.HttpUtils.HttpInvoke.Context;
 namespace Mud.HttpUtils.HttpInvoke.Implementation;
 
 /// <summary>
-/// 接口契约补全生成器：为「生成器未实现」的接口成员发射占位实现，保证实现类满足接口契约。
+/// 为生成器未实现的接口成员发射占位实现。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>缺陷背景</b>：生成器对无法处理的成员此前直接跳过（不发射成员），生成的实现类因而缺失接口成员
-/// → 编译报 <c>CS0535</c>。该错误不说明根因，且会掩盖同编译中真正有价值的诊断。
+/// 负责非方法成员（未标注参数特性的属性、索引器、事件），方法成员由 <see cref="MethodGenerator"/> 就地补全。
+/// 签名须与接口一致：按需补齐 static、unsafe 修饰符与 ref 返回形态。
 /// </para>
 /// <para>
-/// <b>职责划分</b>：方法成员的补全由 <see cref="MethodGenerator"/> 就地完成（它掌握方法级跳过判定，
-/// 无需跨生成器共享「已发射成员」状态）；本生成器负责非方法成员：
-/// 未标注 <c>[Query]</c>/<c>[Path]</c>/<c>[Header]</c> 的属性（这类属性不被
-/// <c>ConstructorGenerator.GenerateInterfaceProperties</c> 覆盖）、索引器与事件。
-/// </para>
-/// <para>
-/// <b>不补位的情形</b>：
-/// <list type="bullet">
-///   <item>标注 <c>[IgnoreGenerator]</c> 的成员 —— 语义为使用方自行实现，补位会与其实现冲突；</item>
-///   <item><c>static virtual</c> 成员 —— 接口已提供默认实现，补位会以抛异常的成员覆盖该默认行为
-///         （<c>static abstract</c> 无默认实现，属实现类契约，仍需补位）；</item>
-///   <item>使用方已在 partial 实现类中手写的同名同参成员 —— 补位会构成重复定义（CS0111），
-///         见 <see cref="ContractPlaceholder.IsImplementedByUser"/>；</item>
-///   <item>使用基类（<c>[HttpClientApi(InheritedFrom = ...)]</c>）时基接口上的成员 —— 由基类负责实现。</item>
-/// </list>
-/// </para>
-/// <para>
-/// <b>签名保真</b>：补位成员须与接口签名一致，故需按需补齐 <c>static</c>/<c>unsafe</c> 修饰符与
-/// <c>ref</c>/<c>ref readonly</c> 返回形态（<c>ref</c> 返回须用语句体访问器，<c>throw</c> 表达式不可用作 ref 返回值）。
+/// 不补位的情形：标注 IgnoreGenerator 的成员、static virtual 成员（接口已有默认实现）、
+/// 使用方已在 partial 实现类手写的同名同参成员，以及继承自基类所实现基接口的成员。
 /// </para>
 /// </remarks>
 internal class InterfaceContractCompletionGenerator : ICodeFragmentGenerator

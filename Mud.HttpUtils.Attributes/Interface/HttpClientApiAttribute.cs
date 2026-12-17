@@ -8,44 +8,18 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记接口为 HTTP API 客户端，由源代码生成器自动生成实现代码。
+/// 标注接口由源代码生成器生成 HTTP 客户端实现。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此特性是 Mud.HttpUtils 的核心特性，应用于接口定义上，指示源代码生成器为该接口生成 HTTP 客户端实现。
-/// 配合其他特性（如 <see cref="GetAttribute"/>、<see cref="PostAttribute"/>、<see cref="QueryAttribute"/> 等）
-/// 可以声明式地定义 HTTP API 接口。
-/// </para>
-/// <para>
-/// 基地址应通过依赖注入配置时指定，使用 <c>AddMudHttpClient(clientName, baseAddress)</c> 方法。
-/// </para>
+/// 配合方法级 HTTP 方法与参数特性声明式定义 API。基地址在依赖注入注册时给出，不在接口上声明。
+/// 生成的实现类按本特性的属性配置内容类型、超时、分组与命名。
 /// </remarks>
 /// <example>
-/// 定义 HTTP API 接口：
-/// <code>
-/// [HttpClientApi]
+/// [HttpClientApi(HttpClient = "UserApi", Timeout = 30)]
 /// public interface IUserApi
 /// {
-///     [Get("/api/users/{id}")]
-///     Task&lt;User&gt; GetUserAsync(int id);
-///     
-///     [Post("/api/users")]
-///     Task&lt;User&gt; CreateUserAsync([Body] User user);
+///     [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
 /// }
-/// </code>
-/// 
-/// 注册和使用：
-/// <code>
-/// // 注册（推荐：为标记 [HttpClientApi] 的接口注册源生成客户端）
-/// builder.Services.AddMudHttpGeneratedClient&lt;IUserApi&gt;("UserApi");
-///
-/// // 或先注册命名 HttpClient 的基地址
-/// builder.Services.AddMudHttpClient("UserApi", "https://api.example.com");
-///
-/// // 使用
-/// var userApi = serviceProvider.GetRequiredService&lt;IUserApi&gt;();
-/// var user = await userApi.GetUserAsync(123);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class HttpClientApiAttribute : Attribute
@@ -57,10 +31,6 @@ public sealed class HttpClientApiAttribute : Attribute
     {
     }
 
-    // 原 HttpClientApiAttribute(string baseAddress) 构造函数与 BaseAddress 属性已移除
-    // （此前为 [Obsolete(error: true)]，使用即编译错误 CS0619；移除后使用将报 CS0117「不存在该成员」）。
-    // 迁移：通过 AddMudHttpClient(clientName, baseAddress) 或 AddMudHttpGeneratedClient<T>(clientName) 配置基地址。
-
     /// <summary>
     /// 获取或设置请求的默认内容类型。
     /// </summary>
@@ -71,9 +41,8 @@ public sealed class HttpClientApiAttribute : Attribute
     /// 未显式设置 <see cref="Timeout"/> 时的默认请求超时时间（秒）。
     /// </summary>
     /// <remarks>
-    /// <para>本常量为「默认超时」的单一真相源，生成器以字面量（50）回退并由一致性测试锁定。</para>
-    /// <para>注意：该默认值仅作用于生成器产出的命名 HttpClient；
-    /// 手动 <c>AddMudHttpClient(name, baseAddress)</c> 注册的客户端使用 HttpClient 自身默认超时（100 秒）。</para>
+    /// 生成器以本常量作为默认值来源，产出的命名客户端超时以此为准。
+    /// 手动注册的命名客户端不受影响，仍使用 HttpClient 自身默认超时。
     /// </remarks>
     public const int DefaultTimeoutSeconds = 50;
 

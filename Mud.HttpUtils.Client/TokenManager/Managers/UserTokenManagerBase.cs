@@ -17,25 +17,21 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <see cref="KeyedLockTable"/> 按 userId（或 userId+scope）的键控锁
-/// <b>不支持重入</b>。派生类在 <see cref="RefreshUserTokenAsync"/> 实现中
-/// <b>禁止</b>回调 <see cref="GetOrRefreshTokenAsync(string, string[], CancellationToken)"/> 或
-/// <see cref="GetTokenAsync(string, string[], CancellationToken)"/>——
-/// 否则同一线程尝试再次获取同一键的锁将导致不可恢复的死锁。
-/// 若确需在刷新过程中获取另一用户的令牌，应使用独立的 <see cref="ITokenManager"/> 实例。</para>
+/// 不支持重入。派生类在 <see cref="RefreshUserTokenAsync"/> 实现中
+/// 禁止回调 <see cref="GetOrRefreshTokenAsync(string, string[], CancellationToken)"/> 或
+/// <see cref="GetTokenAsync(string, string[], CancellationToken)"/>，
+/// 否则同一线程再次获取同一键的锁会死锁。
+/// 需要跨用户取令牌时，应使用独立的 <see cref="ITokenManager"/> 实例。
 /// </remarks>
 public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
 {
-    // /修复（裸 GetOrAdd 并发多执行工厂导致互斥失效）→升级为
-    // KeyedLockTable（retire 协议 + 引用计数），与基类 TokenManagerBase 统一锁生命周期实现。
-    // 后锁键为 userId 或 userId + "\u001F" + scopeKey 复合键，按作用域隔离。
+    // 键控锁（retire 协议 + 引用计数），锁生命周期与基类一致。
+    // 锁键为 userId 或 userId + "\u001F" + scopeKey 复合键，按作用域隔离。
     private readonly KeyedLockTable _userLockTable = new();
 
-    // TR-06（R-P0-03）用户级刷新闸：锁键为**裸 userId**（跨作用域共享）。
-    // 缺陷（B3）：复合键锁只隔离到"用户 × 作用域"，而刷新调用 RefreshUserTokenAsync(userId) 是
-    // **用户级**的 —— 同一用户两个作用域并发时持有两把不同的复合键锁，却会并发使用同一个
-    // refresh_token，在轮换型 IdP 下触发 invalid_grant / 令牌丢失，
-    // 与 IUserTokenManager 承诺的"同一 userId 的并发调用只触发一次刷新"不一致。
-    // 锁序固定为"复合键锁 → 用户闸"（其它路径均只取其一，无成环）。
+    // 用户级刷新闸：锁键为裸 userId（跨作用域共享），保证同一 userId 的并发调用只触发一次刷新。
+    // 复合键锁只隔离到"用户 × 作用域"，而刷新以 userId 为粒度；锁序固定为「复合键锁 → 用户闸」，
+    // 其它路径只取其一，不成环。
     private readonly KeyedLockTable _userRefreshGate = new();
 
     private readonly ITokenCache<UserTokenInfo> _userTokenCache;
@@ -71,7 +67,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     private readonly Timer? _userMaintenanceTimer;
 
     /// <summary>
-    /// TMX-06：退避状态（连续失败次数 + 截止时间）。值类型，无堆分配。
+    /// 退避状态（连续失败次数与截止时间）。值类型，无堆分配。
     /// </summary>
     private readonly struct BackoffState
     {
@@ -222,20 +218,13 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
 
     /// <inheritdoc />
     /// <summary>
-    /// 默认实现按登出语义清除该用户全部作用域条目（含锁与退避），
+    /// 按登出语义清除该用户全部作用域条目（含锁与退避），并异步写穿持久层。
     /// 派生类如需额外动作（如调用 IdP revoke）应覆写并调用 base。
     /// </summary>
     /// <remarks>
-    /// <b>B3 修复</b>：在既有同步镜像清理之后，补齐<b>异步写穿</b>（仅当缓存实现
-    /// <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时生效，对齐租户路径
-    /// <see cref="TokenManagerBase.RemoveTokenAsync(string[], CancellationToken)"/>）——
-    /// 桥接式缓存（<c>TokenStoreBackedTokenCache&lt;T&gt;</c>）的同步 <c>TryRemove</c> 在
-    /// <b>镜像未命中</b>（冷启动 / 多实例 / 重启）时不会写穿持久层，导致登出后持久层仍遗留旧令牌、
-    /// 下次读穿透会把已失效令牌"复活"。
-    /// <para>
-    /// 非异步缓存实现下行为与旧版<b>逐字节等价</b>（无额外调用）。
-    /// 校验失败仍<b>同步抛出</b>（保持既有契约，不因改为异步而把异常搬进返回的 Task）。
-    /// </para>
+    /// 写穿仅在缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时生效：
+    /// 桥接式缓存的同步 <c>TryRemove</c> 在镜像未命中（冷启动 / 多实例 / 重启）时不会写穿持久层，
+    /// 否则登出后旧令牌会在下次读穿透时"复活"。校验失败同步抛出，不搬进返回的 Task。
     /// </remarks>
     public virtual Task<bool> RemoveTokenAsync(string userId, CancellationToken cancellationToken = default)
     {
@@ -246,7 +235,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
         return WriteThroughRemoveAndReturnTrueAsync(userId, scopeKeys, cancellationToken);
     }
 
-    /// <summary>B3：登出（整条移除）异步写穿的 <c>Task&lt;bool&gt;</c> 包装（返回值恒为 true，与旧实现一致）。</summary>
+    /// <summary>登出（整条移除）异步写穿的包装，返回值恒为 true。</summary>
     private async Task<bool> WriteThroughRemoveAndReturnTrueAsync(string userId, List<string>? scopeKeys, CancellationToken cancellationToken)
     {
         await WriteThroughRemoveAsync(userId, scopeKeys, cancellationToken).ConfigureAwait(false);
@@ -255,15 +244,14 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
 
     /// <inheritdoc />
     /// <remarks>
-    /// 会话级可见性。除默认作用域条目外，同时涵盖该用户的全部 scope 化条目
-    /// （键前缀 userId + U+001F），与 <see cref="GetOrRefreshTokenAsync(string, string[], CancellationToken)"/>
-    /// 的写入视图对齐（此前查询视图只读裸 userId 键，仅有 scope 化条目时恒返回 false）。
+    /// 会话级可见性：涵盖默认作用域条目与该用户的全部 scope 化条目（键前缀为 userId 加 U+001F），
+    /// 与 <see cref="GetOrRefreshTokenAsync(string, string[], CancellationToken)"/> 的写入视图对齐。
     /// </remarks>
     public virtual Task<bool> HasValidTokenAsync(string userId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(userId)) return Task.FromResult(false);
 
-        // R-P2-04：索引快路径（O(该用户条目数)）→ 未命中回退全量前缀扫描（语义不劣于引入索引前）。
+        // 索引快路径（O(该用户条目数)），未命中回退全量前缀扫描。
         return Task.FromResult(AnyUserEntrySatisfies(userId, IsUserTokenValid));
     }
 
@@ -449,7 +437,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
 
     /// <summary>
     /// 从缓存中移除用户令牌。
-    /// SR-M1（P2.2，D7）：userId 为裸 userId 时同步清除该用户<b>全部作用域</b>条目（登出语义）。
+    /// SR-M1（P2.2，D7）：userId 为裸 userId 时同步清除该用户全部作用域条目（登出语义）。
     /// </summary>
     /// <param name="userId">用户标识。</param>
     protected void RemoveUserTokenFromCache(string userId)
@@ -562,7 +550,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     /// <returns>存在满足条件的条目返回 true。</returns>
     /// <remarks>
     /// 两段式：① 索引快路径（仅检查该用户的条目）；② 索引未命中时回退全量前缀扫描。
-    /// 第 ② 段保证语义<b>绝不劣于</b>引入索引之前（外部预填充的缓存、或未来新增写入路径漏登记时，
+    /// 第 ② 段保证语义绝不劣于引入索引之前（外部预填充的缓存、或未来新增写入路径漏登记时，
     /// 只会退化为原有性能，而不会漏报）。
     /// </remarks>
     private bool AnyUserEntrySatisfies(string userId, Func<UserTokenInfo?, bool> predicate)
@@ -624,19 +612,16 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// TR-04 补强（R-P0-03）：确保 cacheKey 已在代际表中登记（不改变当前值）。
+    /// 确保 cacheKey 已在代际表中登记（不改变当前值）。
     /// </summary>
     /// <remarks>
-    /// 原实现仅在"移除缓存条目"时递增代际，而登出的 scoped 清扫是**按缓存键前缀**扫描的；
-    /// 若刷新仍<b>在途</b>（该键尚未写入缓存），清扫扫不到它 ⇒ 登出后这次刷新的结果仍会写回（令牌复活）。
-    /// 在此提前登记键，使 <see cref="RemoveUserCacheEntries"/> 能按代际表前缀扫描并作废在途写回。
+    /// 提前登记键，使按前缀扫描的登出清扫能作废尚未写入缓存的在途刷新，避免登出后令牌被写回。
     /// </remarks>
     private void EnsureWriteGeneration(string cacheKey)
     => _writeGenerations.GetOrAdd(cacheKey, static _ => new StrongBox<long>(0));
 
     /// <summary>
-    /// TR-04：测试观测钩子（经 InternalsVisibleTo）—— 写入代际表当前条目数，
-    /// 供断言 CleanupOrphanedLocks 清扫后代际表不无界增长。
+    /// 测试观测钩子（经 InternalsVisibleTo 使用）：写入代际表当前条目数，用于断言清扫后不无界增长。
     /// </summary>
     internal int WriteGenerationCountForTest => _writeGenerations.Count;
 
@@ -709,16 +694,15 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     internal int UserLockTableCountForTest => _userLockTable.Count;
 
     /// <summary>
-    /// TR-06（R-P0-03）测试观测钩子：用户级刷新闸当前条目数（断言闸条目在刷新结束后被退休回收，不无界增长）。
+    /// 测试观测钩子：用户级刷新闸当前条目数，用于断言闸条目在刷新结束后被回收。
     /// </summary>
     internal int UserRefreshGateCountForTest => _userRefreshGate.Count;
 
     /// <summary>
-    /// R-P1-06 诊断/测试观测钩子：用户令牌缓存是否<b>实际</b>启用了加密包装。
+    /// 诊断钩子：用户令牌缓存是否实际启用了加密包装。
     /// </summary>
     /// <remarks>
-    /// DI 层据此在"管理器回退到明文缓存"时发出显式告警 —— 以实例状态判定，不做构造函数签名反射
-    /// （AOT / 裁剪友好且零误报）。详见 <c>AddMudHttpTokenManager</c> 的接线说明。
+    /// 以实例状态判定而非构造签名反射（AOT / 裁剪友好且零误报），供 DI 层在回退到明文缓存时告警。
     /// </remarks>
     internal bool UsesEncryptedCache => _userTokenCache is EncryptedTokenCache<UserTokenInfo>;
 
@@ -747,7 +731,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     /// <param name="userId">用户标识。</param>
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
     /// <remarks>
-    /// <b>B3 修复</b>：登出（整条移除）语义不变，同步镜像清理后补齐异步写穿（见
+    /// B3 修复：登出（整条移除）语义不变，同步镜像清理后补齐异步写穿（见
     /// <see cref="RemoveTokenAsync(string, CancellationToken)"/> 的说明）；
     /// 非异步缓存实现下行为与旧版逐字节等价。
     /// </remarks>
@@ -766,7 +750,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     /// B3：采集该用户全部 scope 化复合键的快照，供异步写穿使用。
     /// </summary>
     /// <remarks>
-    /// <b>必须在同步清理之前调用</b>：<c>RemoveUserTokenFromCache</c> 会把镜像条目清空，
+    /// 必须在同步清理之前调用：<c>RemoveUserTokenFromCache</c> 会把镜像条目清空，
     /// 事后再按前缀扫描将扫不到任何复合键（持久层残留 scope 化令牌 ⇒ 读穿透复活）。
     /// 仅当缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/>（异步写穿能力）时才扫描，
     /// 否则直接返回 null（非异步缓存零额外开销，行为与旧版逐字节等价）。
@@ -794,7 +778,7 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     /// <remarks>
     /// <para>
     /// 仅当缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时生效；
-    /// <c>RemoveAsync</c> 对"键不存在"是幂等 no-op，故与同步 <c>TryRemove</c> 的镜像命中写穿<b>不冲突</b>
+    /// <c>RemoveAsync</c> 对"键不存在"是幂等 no-op，故与同步 <c>TryRemove</c> 的镜像命中写穿不冲突
     /// （镜像命中路径已写过一次，此处为无条件兜底，语义为"持久层必须不存在该键"）。
     /// </para>
     /// <para>
@@ -846,11 +830,11 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// TR-02（用户级对称入口）仅失效指定用户 + 作用域条目的<b>访问令牌字段</b>，
-    /// 保留 RefreshToken 等其余字段，供 401 恢复链路自愈使用（整条移除会把 refresh_token 一并销毁，
-    /// 迫使恢复降级为重新授权）。同时递增写入代际，丢弃并发在途刷新的写回。
-    /// 空条目为 no-op（无需补偿）。
+    /// 仅失效指定用户与作用域条目的访问令牌字段，保留 RefreshToken 等其余字段供 401 恢复自愈。
     /// </summary>
+    /// <remarks>
+    /// 同时递增写入代际，丢弃该键在途刷新的写回；条目不存在时为无操作。
+    /// </remarks>
     /// <param name="userId">用户标识。</param>
     /// <param name="scopes">作用域集合。空或 null 时作用于默认作用域条目（裸 userId 键）。</param>
     internal void InvalidateCachedUserAccessToken(string userId, string[]? scopes)
@@ -871,25 +855,12 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// TR-02（受保护入口）仅失效指定用户（与作用域）条目的<b>访问令牌字段</b>，
-    /// 保留 RefreshToken 等其余字段 —— 供派生类实现"失效但不撤销 IdP 侧凭据"的语义使用。
+    /// 仅失效指定用户与作用域条目的访问令牌字段，保留 RefreshToken。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 与 <see cref="InvalidateUserTokenAsync(string, CancellationToken)"/> 的"整条移除"语义<b>相对</b>：
-    /// 整条移除会把 refresh_token 一并销毁，迫使恢复降级为重新授权（本仓 401 恢复链路
-    /// <see cref="TokenRecoveryExecutor"/> 亦持同一设计原则，见 注释）。
-    /// 与 <see cref="InvalidateCachedUserAccessToken"/> 语义一致（字段置空 + 保序写回 + 代际作废），
-    /// 差别仅在<b>镜像未命中</b>时的处置，见下。
-    /// </para>
-    /// <para>
-    /// <b>镜像未命中时仍植入"空访问令牌墓碑"</b>（这与 <see cref="InvalidateCachedUserAccessToken"/>
-    /// 的"空条目为 no-op"刻意不同）：当缓存实现具备异步读穿透能力（如
-    /// <c>TokenStoreBackedTokenCache&lt;T&gt;</c>，镜像未命中时直达持久层）时，
-    /// 不落墓碑会使持久层中<b>已被拒绝的访问令牌</b>在下一次读取时被重新复活 —— 失效实际被撤销。
-    /// 墓碑（<see cref="UserTokenInfo.AccessToken"/> 与 <see cref="UserTokenInfo.RefreshToken"/> 皆为空）
-    /// 经桥接器写穿时对持久层<b>零变更</b>（既不清 access，也不清 refresh），仅使读路径判定为无效。
-    /// </para>
+    /// 与整条移除语义相对：整条移除会销毁 refresh_token，迫使恢复降级为重新授权。
+    /// 镜像未命中时仍写入空访问令牌墓碑，否则具备读穿透能力的缓存实现会把持久层中的旧访问令牌带回镜像，使失效被撤销。
+    /// 墓碑的访问与刷新令牌皆为空，写穿时对持久层零变更，仅使读路径判定为无效。
     /// </remarks>
     /// <param name="userId">用户标识。</param>
     /// <param name="scopes">作用域集合。空或 null 时作用于默认作用域条目（裸 userId 键）。</param>
@@ -917,8 +888,8 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// TR-02 内部写入：与 <see cref="UpdateUserTokenCache"/> 相同的过期语义（绝对过期 = 剩余有效期），
-    /// 但写入方为本管理器的失效操作（非刷新结果），不重置 LastRefreshedAt。
+    /// 失效操作专用的内部写入：过期语义同 <see cref="UpdateUserTokenCache"/>（绝对过期为剩余有效期），
+    /// 但不重置 LastRefreshedAt。
     /// </summary>
     private void UpdateUserTokenCachePreservingExpiry(string key, UserTokenInfo tokenInfo)
     {
@@ -964,19 +935,19 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     /// <exception cref="ArgumentException"><paramref name="userId"/> 含 C0 控制字符（U+0000–U+001F）或 DEL（U+007F）。</exception>
     /// <remarks>
     /// <para>
-    /// <b>缺陷（B10）</b>：用户复合键为 <c>userId + U+001F + scopeKey</c>，而<b>空 scopes 走裸 <c>userId</c> 键</b>。
+    /// 缺陷（B10）：用户复合键为 <c>userId + U+001F + scopeKey</c>，而空 scopes 走裸 <c>userId</c> 键。
     /// 若 <paramref name="userId"/> 内嵌 <c>U+001F</c>，则
     /// <c>userId="victim\u001Fread:admin"</c>（裸键）会与
-    /// <c>userId="victim"</c> + <c>scopes=["read:admin"]</c>（复合键）<b>碰撞</b>
+    /// <c>userId="victim"</c> + <c>scopes=["read:admin"]</c>（复合键）碰撞
     /// → 跨用户读取 / 覆盖令牌。
     /// </para>
     /// <para>
-    /// <b>为何拒绝而非转义 / 改用长度前缀</b>：合法用户标识不可能含 C0 控制字符；
-    /// 拒绝可保持键形态 <b>100% 不变</b> —— 分布式 <see cref="ITokenCache{T}"/> 的既有条目继续命中，
+    /// 为何拒绝而非转义 / 改用长度前缀：合法用户标识不可能含 C0 控制字符；
+    /// 拒绝可保持键形态 100% 不变 —— 分布式 <see cref="ITokenCache{T}"/> 的既有条目继续命中，
     /// 且 <see cref="RemoveUserCacheEntries"/> 的 <c>userId + U+001F</c> 前缀扫描（登出语义）不受影响。
     /// 若改为长度前缀编码，则必须同步引入用户键索引，否则登出会静默失效（见修复方案 §0.3.2 修订 1）。
     /// </para>
-    /// <para>异常消息刻意<b>不回显</b> <paramref name="userId"/> 内容（防日志注入），仅给出码位与位置。</para>
+    /// <para>异常消息刻意不回显 <paramref name="userId"/> 内容（防日志注入），仅给出码位与位置。</para>
     /// </remarks>
     private static void EnsureValidUserId(string userId)
     {
@@ -1037,14 +1008,10 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
                 _userRefreshFailures.TryRemove(kv.Key, out _);
     }
 
-    /// <summary>
-    /// MT-06：测试观测钩子（经 InternalsVisibleTo）—— 用户退避表的当前条目数。
-    /// </summary>
+    /// <summary>测试观测钩子（经 InternalsVisibleTo 使用）：用户退避表当前条目数。</summary>
     internal int UserRefreshFailureCountForTest => _userRefreshFailures.Count;
 
-    /// <summary>
-    /// 退避表有界收缩。上限取 <see cref="UserTokenCacheOptions.SizeLimit"/>（与用户令牌缓存同量级）。
-    /// </summary>
+    /// <summary>退避表有界收缩：上限取 <see cref="UserTokenCacheOptions.SizeLimit"/>，先清已过期条目再按枚举顺序淘汰。</summary>
     private void TrimUserRefreshFailures()
     {
         var limit = _cacheOptions.SizeLimit > 0 ? _cacheOptions.SizeLimit : 1;
@@ -1091,9 +1058,9 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// S2-2（治理方案）：用户级异步读穿透探测 —— 缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/>
-    /// 时经 <see cref="IAsyncTokenCache{UserTokenInfo}.GetAsync"/> 读取（桥接器实现下：镜像未命中直达 store），
-    /// 经 <see cref="IsUserTokenValid"/> 判定后返回；非异步缓存同步返回 null（ValueTask 同步路径）。
+    /// 用户级异步读穿透：缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时经
+    /// <see cref="IAsyncTokenCache{UserTokenInfo}.GetAsync"/> 读取（镜像未命中时直达持久层），
+    /// 经 <see cref="IsUserTokenValid"/> 判定后返回；非异步缓存直接返回 null。
     /// </summary>
     private async ValueTask<UserTokenInfo?> GetUserTokenValidThroughAsync(string cacheKey, CancellationToken cancellationToken)
     {
@@ -1105,24 +1072,19 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// SR-H1测试观测桥：暴露基类 TimersActive（internal，经 Abstractions→Client
-    /// InternalsVisibleTo 可见）供测试断言 Dispose 后 Timer 停止。
+    /// 测试观测桥：暴露基类 <see cref="TokenManagerBase.TimersActive"/> 供测试断言释放后定时器停止。
     /// </summary>
     internal bool TimersActiveForTest => base.TimersActive;
 
     /// <summary>
-    /// Dispose 顺序说明（NEW-语义保持）：
-    /// 先置 _disposed（并发 GetOrRefreshTokenAsync 立即感知）→ 释放用户缓存/锁表 →
-    /// base.Dispose 停 Timer → 释放租户锁表/缓存。在新契约（基类可重入幂等）下基类释放必然执行。
+    /// 释放顺序：先置释放标志（并发调用立即感知）→ 释放用户缓存与锁表 → 基类释放停定时器并释放租户锁表与缓存。
     /// </summary>
     protected override void Dispose(bool disposing)
     {
-        // 原实现在 _disposed 已置位时直接 return，跳过 base.Dispose(disposing)，
-        // 与 TokenManagerBase 自述契约（"无论标志状态如何都必须调用 base.Dispose"）冲突。
-        // 若派生类先置 _disposed 再调 base.Dispose，基类释放会被整体跳过。
+        // 无论标志状态如何都必须调用基类释放，否则基类定时器、锁表与缓存会被整体跳过。
         if (!_disposed)
         {
-            // NEW-修复：先设置标志，使并发 GetOrRefreshTokenAsync 立即感知 Dispose 状态
+            // 先置标志，使并发调用立即感知释放状态
             _disposed = true;
 
             if (disposing)

@@ -11,26 +11,14 @@ using Mud.HttpUtils.Observability;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// HTTP 出站请求的追踪与指标采集 DelegatingHandler。
-/// </summary>
+/// <summary>采集出站请求的追踪与指标。</summary>
 /// <remarks>
-/// <para>此 Handler 同时承担分布式追踪（ActivitySource）与指标采集（Meter）职责。</para>
-/// <para>仅在通过 <c>IHttpClientBuilder.AddHttpMessageHandler&lt;TracingDelegatingHandler&gt;()</c> 注册时生效，
-/// 适用于 IHttpClientFactory 路径。对于直接 <c>new EnhancedHttpClient(new HttpClient(), ...)</c> 的场景，
-/// <see cref="EnhancedHttpClient.ExecuteWithLoggingAsync{T}"/> 内部会调用 <see cref="MudHttpObservability"/> 进行兜底采集。</para>
-/// <para>两条路径通过 <c>__mud_observed</c> 标记去重，协议为"标记先行"：
-/// 采集方（EnhancedHttpClient 外层观察窗口或本 Handler）通过 IsObserved 检查后立即 MarkObserved 再采集，
-/// 后到者短路。组合路径（AddMudHttpClient + EnhancedHttpClient）上外层先标记，本 Handler 整体短路；
-/// 工厂裸用 HttpClient（无 Enhanced 包装）时无标记，由本 Handler 照常采集；
-/// 令牌恢复克隆剥离 __mud_* 标记，恢复尝试由本 Handler 独立采集（NEW-语义）。</para>
+/// 经工厂注册到 Handler 管道时生效；直接构造客户端时由 <see cref="EnhancedHttpClient"/> 内部兜底采集。
+/// 两条路径按请求属性标记去重，先标记者采集，后到者短路。令牌恢复的重试请求由本 Handler 独立采集。
 /// </remarks>
 public sealed class TracingDelegatingHandler : DelegatingHandler
 {
-    /// <summary>
-    /// 标记请求已被可观测性采集的属性键。
-    /// G31：收敛为 <see cref="MudHttpObservability.ObservedPropertyKey"/> 的统一引用（单一事实源）。
-    /// </summary>
+    /// <summary>标记请求已被采集的属性键。</summary>
     public const string ObservedPropertyKey = MudHttpObservability.ObservedPropertyKey;
 
     /// <summary>

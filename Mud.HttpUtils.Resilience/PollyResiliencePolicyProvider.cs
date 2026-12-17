@@ -31,37 +31,28 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     private readonly ILogger _logger;
 
     /// <summary>
-    /// 策略缓存。承载按结果类型适配的实例（键的 <see cref="PolicyCacheKey.ResultType"/> 为具体类型，
-    /// 值类型 <c>IAsyncPolicy&lt;TResult&gt;</c>）。适配器可廉价重建，故受 <see cref="ResilienceOptions.MaxPolicyCacheSize"/>
+    /// 熔断状态存储键前缀；per-app 提供器带应用前缀，全局单例为空。
+    /// 仅影响熔断状态存储键，不影响日志与指标中的可读 policyKey。
+    /// </summary>
+    private readonly string _stateKeyPrefix;
+
+    /// <summary>
+    /// 按结果类型适配的策略缓存；条目可廉价重建，受 <see cref="ResilienceOptions.MaxPolicyCacheSize"/>
     /// 约束并参与插入序淘汰。
     /// </summary>
     private readonly ConcurrentDictionary<PolicyCacheKey, object> _policyCache = new();
 
     /// <summary>
-    /// 策略缓存插入序队列。超限时按此顺序淘汰最旧条目（FIFO 近似的 LRU），
-    /// 替代原"超限即放弃缓存"（后者会使熔断器状态随每次调用重置而失效）。
+    /// 策略缓存的插入序队列；超限时按此顺序淘汰最旧条目。
     /// </summary>
     private readonly ConcurrentQueue<PolicyCacheKey> _policyCacheOrder = new();
 
     /// <summary>
-    /// 与结果类型无关的共享策略缓存（键的 <see cref="PolicyCacheKey.ResultType"/> 为 null）。
-    /// 熔断/超时策略实例本身不含 <c>TResult</c>，同一作用域下所有结果类型共用一个实例，
-    /// 失败计数 / 半开状态因此得以合并；按结果类型暴露的 <c>IAsyncPolicy&lt;TResult&gt;</c>
-    /// 由该共享实例经 <c>AsAsyncPolicy&lt;TResult&gt;()</c> 适配。
+    /// 与结果类型无关的共享策略缓存（键的结果类型为 null）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>为何与 <see cref="_policyCache"/> 分册</b>：共享策略承载熔断器状态（失败计数 / 半开），
-    /// 而适配器缓存承载的是无状态的包装实例。二者共用淘汰队列会导致「适配器被淘汰 → 重新解析」
-    /// 时把仍在使用的熔断器状态一并丢弃，使 想修的"计数随调用重置"从另一条路径复发
-    /// （方案 §五 验收：「超限后第 2 次失败仍计入同一 CB」）。
-    /// </para>
-    /// <para>
-    /// <b>为何仍需上限</b>：scope 取自 host / Named Client 名，基数受部署约束但并非严格有界，
-    /// 故本册同样带插入序淘汰队列，上限取 <see cref="SharedPolicyCacheFloor"/> 与
-    /// <see cref="ResilienceOptions.MaxPolicyCacheSize"/> 的较大者 —— 远高于典型 host 数，
-    /// 仅作 scope 基数异常膨胀（自定义 baseUrl 场景）时的内存兜底，正常负载下不触发淘汰。
-    /// </para>
+    /// 熔断与超时策略本身不含结果类型，同一作用域下共用一个实例以合并失败计数与半开状态；
+    /// 按结果类型暴露的实例由该共享实例适配。容量取共享下限与配置上限的较大者，仅作内存兜底。
     /// </remarks>
     private readonly ConcurrentDictionary<PolicyCacheKey, AsyncPolicy> _sharedPolicyCache = new();
 
@@ -78,9 +69,9 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     private const string PolicyKeyGlobalTimeout = "global:timeout";
 
 #if NET6_0_OR_GREATER
-    // M-1 修复：重试抖动随机数生成器（NET6+ 使用线程安全的 Random.Shared）
+    // 重试抖动随机数生成器（NET6+ 使用线程安全的 Random.Shared）
 #else
-    // M-1 修复：重试抖动随机数生成器（netstandard2.0 使用 ThreadLocal 保证线程安全）
+    // 重试抖动随机数生成器（netstandard2.0 使用 ThreadLocal 保证线程安全）
     private static readonly System.Threading.ThreadLocal<Random> _jitterRandom =
         new(() => new Random(Guid.NewGuid().GetHashCode()));
 #endif
@@ -108,6 +99,7 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     {
         _options = options?.Value ?? new ResilienceOptions();
         _logger = logger ?? NullLogger<PollyResiliencePolicyProvider>.Instance;
+        _stateKeyPrefix = string.Empty;
     }
 
     /// <summary>
@@ -116,10 +108,8 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     /// <param name="options">弹性策略配置选项。</param>
     /// <param name="logger">日志记录器（可选）。</param>
     /// <remarks>
-    /// internal —— 与 <see cref="PollyResiliencePolicyProvider(IOptions{ResilienceOptions}, ILogger{PollyResiliencePolicyProvider}?)"/>
-    /// 元数相同且均可被容器满足（<c>ResilienceOptions</c> 与 <c>ILogger</c> 均带默认值 ⇒ 容器视为可满足），
-    /// 按类型注册进 DI 时抛 <c>"The following constructors are ambiguous"</c>。
-    /// 无 DI 场景请改用 <c>new PollyResiliencePolicyProvider(Options.Create(options))</c>。
+    /// internal：与公开构造的元数相同且均可被容器满足，注册进 DI 会产生构造器歧义；
+    /// 无 DI 场景请直接传入 <see cref="ResilienceOptions"/> 实例。
     /// </remarks>
     internal PollyResiliencePolicyProvider(
         ResilienceOptions? options = null,
@@ -127,6 +117,23 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     {
         _options = options ?? new ResilienceOptions();
         _logger = logger ?? NullLogger.Instance;
+        _stateKeyPrefix = string.Empty;
+    }
+
+    /// <summary>
+    /// 初始化带应用作用域前缀的提供器（供 per-app 解析器使用）。
+    /// </summary>
+    /// <remarks>
+    /// 熔断状态以应用前缀作为存储键，实现跨应用隔离与按前缀清理；日志与指标仍用可读的 policyKey。
+    /// </remarks>
+    internal PollyResiliencePolicyProvider(
+        ResilienceOptions? options,
+        ILogger? logger,
+        string? stateKeyPrefix)
+    {
+        _options = options ?? new ResilienceOptions();
+        _logger = logger ?? NullLogger.Instance;
+        _stateKeyPrefix = stateKeyPrefix ?? string.Empty;
     }
 
     /// <inheritdoc />
@@ -250,7 +257,7 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                 });
     }
 
-    /// <summary>带容量上限的策略缓存写入；超限时按插入序淘汰最旧条目（不再放弃缓存）。</summary>
+    /// <summary>带容量上限的策略缓存写入；超限时按插入序淘汰最旧条目。</summary>
     private object GetOrAddPolicy(PolicyCacheKey key, Func<object> factory)
     {
         if (_policyCache.TryGetValue(key, out var existing))
@@ -276,10 +283,11 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M6-HC-22：获取（或创建）与结果类型无关的共享策略（熔断 / 超时）。
-    /// 容量为 <see cref="SharedPolicyCacheFloor"/> 与 <see cref="ResilienceOptions.MaxPolicyCacheSize"/> 的较大者，
-    /// 仅作 scope 基数异常膨胀时的内存兜底（见 <see cref="_sharedPolicyCache"/> 备注）。
+    /// 获取或创建与结果类型无关的共享策略（熔断、超时）。
     /// </summary>
+    /// <remarks>
+    /// 容量取共享下限与 <see cref="ResilienceOptions.MaxPolicyCacheSize"/> 的较大者，仅作内存兜底。
+    /// </remarks>
     private AsyncPolicy GetOrAddSharedPolicy(PolicyCacheKey key, Func<AsyncPolicy> factory)
     {
         if (_sharedPolicyCache.TryGetValue(key, out var existing))
@@ -289,7 +297,7 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
         var max = configured <= 0 ? 0 : Math.Max(SharedPolicyCacheFloor, configured);
         if (max > 0 && _sharedPolicyCache.Count >= max)
         {
-            TrimPolicyCache(_sharedPolicyCache, _sharedPolicyCacheOrder, max, logFull: false);
+            TrimPolicyCache(_sharedPolicyCache, _sharedPolicyCacheOrder, max, logFull: false, onEvicted: RemoveObservedStateForKey);
         }
 
         var created = false;
@@ -306,18 +314,19 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M6-HC-22：按插入序淘汰最旧条目（每轮淘汰 <c>max/8</c>，至少 1 条），使缓存容量成为软上限，
-    /// 避免原实现"超限即完全放弃缓存"导致的熔断计数丢失与策略实例每次重建。
+    /// 按插入序淘汰最旧条目（每轮约 1/8，至少 1 条），使容量成为软上限。
     /// </summary>
     /// <param name="cache">目标缓存。</param>
     /// <param name="order">与 <paramref name="cache"/> 配对的插入序队列。</param>
     /// <param name="max">容量上限。</param>
     /// <param name="logFull">是否输出 <c>PolicyCacheFull</c> 警告（共享册的兜底淘汰不重复告警）。</param>
+    /// <param name="onEvicted">淘汰回调，共享策略册用于同步清理熔断状态。</param>
     private void TrimPolicyCache<TValue>(
         ConcurrentDictionary<PolicyCacheKey, TValue> cache,
         ConcurrentQueue<PolicyCacheKey> order,
         int max,
-        bool logFull)
+        bool logFull,
+        Action<PolicyCacheKey>? onEvicted = null)
     {
         if (logFull)
             MudHttpClientLog.PolicyCacheFull(_logger, max);
@@ -325,8 +334,28 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
         var evictCount = Math.Max(1, max / 8);
         for (var i = 0; i < evictCount && order.TryDequeue(out var oldest); i++)
         {
-            cache.TryRemove(oldest, out _);
+            if (cache.TryRemove(oldest, out _))
+                onEvicted?.Invoke(oldest);
         }
+    }
+
+    /// <summary>
+    /// 以应用作用域前缀写入熔断状态，隔离不同应用的熔断器状态。
+    /// </summary>
+    private void ObserveState(string policyKey, CircuitBreakerState state)
+        => CircuitBreakerStateObserver.SetState(_stateKeyPrefix + policyKey, state);
+
+    /// <summary>
+    /// 共享策略缓存淘汰条目时同步移除其熔断状态，避免状态残留。
+    /// 仅"熔断"类策略持有可观测状态（超时/重试无状态）。
+    /// </summary>
+    private void RemoveObservedStateForKey(PolicyCacheKey key)
+    {
+        if (!string.Equals(key.PolicyKind, "circuitBreaker", StringComparison.Ordinal))
+            return;
+
+        var policyKey = key.Scope == "global" ? PolicyKeyGlobalCircuitBreaker : $"{key.Scope}:circuitBreaker";
+        CircuitBreakerStateObserver.RemoveState(_stateKeyPrefix + policyKey);
     }
 
     /// <inheritdoc />
@@ -427,17 +456,17 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                     onBreak: (exception, duration) =>
                     {
                         MudHttpClientLog.CircuitBreakerOpenedAdvanced(_logger, cbOptions.SamplingDurationSeconds, failureRate, cbOptions.MinimumThroughput, duration.TotalSeconds, exception);
-                        CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Open);
+                        ObserveState(policyKey, CircuitBreakerState.Open);
                     },
                     onReset: () =>
                     {
                         MudHttpClientLog.CircuitBreakerClosed(_logger);
-                        CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Closed);
+                        ObserveState(policyKey, CircuitBreakerState.Closed);
                     },
                     onHalfOpen: () =>
                     {
                         MudHttpClientLog.CircuitBreakerHalfOpen(_logger);
-                        CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.HalfOpen);
+                        ObserveState(policyKey, CircuitBreakerState.HalfOpen);
                     });
         }
 
@@ -453,17 +482,17 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                 onBreak: (exception, duration) =>
                 {
                     MudHttpClientLog.CircuitBreakerOpenedSimple(_logger, cbOptions.FailureThreshold, duration.TotalSeconds, exception);
-                    CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Open);
+                    ObserveState(policyKey, CircuitBreakerState.Open);
                 },
                 onReset: () =>
                 {
                     MudHttpClientLog.CircuitBreakerClosed(_logger);
-                    CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Closed);
+                    ObserveState(policyKey, CircuitBreakerState.Closed);
                 },
                 onHalfOpen: () =>
                 {
                     MudHttpClientLog.CircuitBreakerHalfOpen(_logger);
-                    CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.HalfOpen);
+                    ObserveState(policyKey, CircuitBreakerState.HalfOpen);
                 });
     }
 
@@ -561,17 +590,17 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                         onBreak: (exception, duration) =>
                         {
                             MudHttpClientLog.CircuitBreakerOpenedAdvanced(_logger, samplingDurationSeconds, failureRate, minimumThroughput, duration.TotalSeconds, exception);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Open);
+                            ObserveState(policyKey, CircuitBreakerState.Open);
                         },
                         onReset: () =>
                         {
                             MudHttpClientLog.CircuitBreakerClosed(_logger);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Closed);
+                            ObserveState(policyKey, CircuitBreakerState.Closed);
                         },
                         onHalfOpen: () =>
                         {
                             MudHttpClientLog.CircuitBreakerHalfOpen(_logger);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.HalfOpen);
+                            ObserveState(policyKey, CircuitBreakerState.HalfOpen);
                         })
                     .AsAsyncPolicy<TResult>();
 
@@ -591,17 +620,17 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                         onBreak: (exception, duration) =>
                         {
                             MudHttpClientLog.CircuitBreakerOpenedSimple(_logger, failureThreshold, duration.TotalSeconds, exception);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Open);
+                            ObserveState(policyKey, CircuitBreakerState.Open);
                         },
                         onReset: () =>
                         {
                             MudHttpClientLog.CircuitBreakerClosed(_logger);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.Closed);
+                            ObserveState(policyKey, CircuitBreakerState.Closed);
                         },
                         onHalfOpen: () =>
                         {
                             MudHttpClientLog.CircuitBreakerHalfOpen(_logger);
-                            CircuitBreakerStateObserver.SetState(policyKey, CircuitBreakerState.HalfOpen);
+                            ObserveState(policyKey, CircuitBreakerState.HalfOpen);
                         })
                     .AsAsyncPolicy<TResult>();
 
@@ -695,9 +724,11 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M-1 修复：计算重试退避抖动量，范围为 [0, baseDelayMs/4)。
-    /// 抖动用于避免多实例在高并发下同步重试导致的"重试风暴"（Thundering Herd）。
+    /// 计算重试退避抖动毫秒数。
     /// </summary>
+    /// <remarks>
+    /// 抖动范围为基础退避的四分之一，用于避免多实例高并发下同步重试造成的重试风暴。
+    /// </remarks>
     /// <param name="baseDelayMs">基础退避毫秒数。</param>
     /// <returns>抖动毫秒数。</returns>
     private static double GetJitterMilliseconds(double baseDelayMs)
@@ -716,8 +747,8 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M2-#11：统一的重试退避计算（全局重试与方法级 [Retry] 共用）。
-    /// 退避 = 指数退避（上限 60s）或固定延迟 + 可选随机抖动 [0, baseDelay/4)。
+    /// 统一的重试退避计算（全局重试与方法级重试共用）。
+    /// 退避为指数或固定延迟，叠加可选随机抖动。
     /// </summary>
     /// <param name="useExponentialBackoff">是否指数退避。</param>
     /// <param name="baseDelayMs">基础延迟（毫秒）。</param>
@@ -737,14 +768,11 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M3-#20：重试判定统一为结构化状态码检查（netstandard2.0 与 net6+ 行为一致）。
+    /// 判断异常携带的状态码是否命中可重试集合。
     /// </summary>
     /// <remarks>
-    /// 状态码来源：net5+ 读 <c>HttpRequestException.StatusCode</c>（<see cref="ApiException"/>
-    /// 构造时已传入 base）；netstandard2.0 读 <c>Data["HttpStatusCode"]</c>（由
-    /// <c>EnhancedHttpClient.EnsureSuccessStatusCodeAsync</c> 与 <c>DefaultHttpRequestExecutor.CreateApiException</c>
-    /// 统一写入，两 TFM 均有）。删除了 ns2.0 原有的"异常消息文本猜测"分支 —— 该分支在无状态码时
-    /// 与 net6+ 的 <c>return true</c> 结论可能不同，违反多 TFM 行为一致要求。
+    /// 状态码来源：net5+ 读 <c>HttpRequestException.StatusCode</c>；netstandard2.0 读
+    /// <c>Data["HttpStatusCode"]</c>，两目标行为一致。取不到状态码时按传输层故障处理并重试。
     /// </remarks>
     private static bool ShouldRetry(HttpRequestException exception, int[] retryStatusCodes)
     {
@@ -756,7 +784,7 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// M3-#20：从异常中提取结构化状态码；不可得时返回 false。
+    /// 从异常中提取结构化状态码；不可得时返回 false。
     /// </summary>
     private static bool TryGetStatusCode(HttpRequestException ex, out int code)
     {

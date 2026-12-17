@@ -8,26 +8,15 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数为 HTTP 请求头集合（字典动态头）。
+/// 标注方法参数为请求头字典。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数上，参数类型须为 <c>IDictionary&lt;string, string?&gt;</c> 或 <c>IDictionary&lt;string, object?&gt;</c>。
-/// 生成代码在构造 <c>HttpRequestMessage</c> 时遍历字典，将每个键值对添加为 HTTP 请求头。
-/// </para>
-/// <para>
-/// 与 <see cref="HeaderAttribute"/> 的职责区分：
-/// <list type="bullet">
-/// <item><description><see cref="HeaderAttribute"/> = 单个静态/参数化请求头</description></item>
-/// <item><description><see cref="HeaderCollectionAttribute"/> = 批量字典请求头（运行时动态键值对）</description></item>
-/// </list>
-/// </para>
+/// 参数类型须为 IDictionary&lt;string, string?&gt; 或 IDictionary&lt;string, object?&gt;。
+/// 请求发出时逐项添加为请求头；键值在运行时给出，与 <see cref="HeaderAttribute"/> 的固定头互补。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Get("/api/data")]
 /// Task&lt;string&gt; GetDataAsync([HeaderCollection] IDictionary&lt;string, string?&gt; headers);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false)]
 public sealed class HeaderCollectionAttribute : Attribute

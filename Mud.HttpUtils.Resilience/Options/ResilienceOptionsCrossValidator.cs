@@ -12,18 +12,11 @@ using Microsoft.Extensions.Options;
 namespace Mud.HttpUtils.Resilience;
 
 /// <summary>
-/// <see cref="ResilienceOptions"/> 的跨选项后置配置器，在选项绑定时检查
-/// <c>HttpClient.Timeout</c>（通过 <see cref="MudHttpClientApplicationOptions"/> 配置）
-/// 与 Polly 重试/超时策略之间的潜在冲突，并记录警告日志。
+/// 校验全局超时与弹性策略的冲突。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 当 <c>HttpClient.Timeout</c> 小于重试总时间（含重试延迟和单次超时）时，
-/// HttpClient 全局超时可能打断正常的重试流程，导致用户看到超时异常而非重试后的成功响应。
-/// </para>
-/// <para>
-/// 此校验器仅记录警告日志，不阻止应用启动，因为某些场景下用户可能有意设置较短的全局超时。
-/// </para>
+/// 任一客户端的 <see cref="MudHttpClientOptions.TimeoutSeconds"/> 小于重试总时间预估值时记警告，
+/// 提示全局超时可能打断重试流程；不阻断启动。
 /// </remarks>
 internal sealed class ResilienceOptionsCrossValidator : IPostConfigureOptions<ResilienceOptions>
 {

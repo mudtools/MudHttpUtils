@@ -7,20 +7,12 @@
 namespace Mud.HttpUtils.Resilience
 {
     /// <summary>
-    /// <see cref="TaskCanceledException"/> 三态判定（多 TFM 统一入口）。
+    /// 以异常形态判定取消类别。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// .NET 5+ 中 <c>HttpClient.Timeout</c> 触发的 TCE 具有特征 <c>InnerException is TimeoutException</c> 且异常 token
-    /// <c>IsCancellationRequested == true</c>；用户取消触发的 TCE 其 inner 为 <see cref="TaskCanceledException"/>
-    /// （非 TimeoutException）。据此可仅凭异常形态区分平台超时与用户取消。
-    /// </para>
-    /// <para>
-    /// <b>架构约束</b>：Polly v7 策略谓词为 <c>Predicate&lt;Exception&gt;</c>，无法取得调用方 CancellationToken，
-    /// 因此策略过滤器只用 <see cref="IsPlatformTimeout"/>（异常形态判定）；调用方 token 仅在其可达处
-    /// （策略边界外，如 <see cref="PollyExceptionNormalizer"/>）用于三态归类排除用户取消。
-    /// netstandard2.0 的 TCE 无一致 inner 特征，平台超时将按保守"不重试"处理（差异见方案文档 §3.3/§7.2）。
-    /// </para>
+    /// 平台超时的取消异常 inner 为 <see cref="TimeoutException"/>，用户取消的 inner 为
+    /// <see cref="TaskCanceledException"/>；策略谓词无法取得调用方令牌，故仅用形态判定。
+    /// netstandard2.0 无稳定 inner 特征，平台超时按不重试处理。
     /// </remarks>
     internal static class TaskCancellationClassifier
     {

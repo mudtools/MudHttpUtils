@@ -120,7 +120,7 @@ public partial class DefaultAppManager<TAppContext> : IAppManager<TAppContext>, 
     }
 
     /// <inheritdoc />
-    /// <remarks>B7：返回快照数组，保证事件回调/缓存重建期间视图稳定。经 <see cref="IAppRegistry{TAppContext}.EnumerateKeys"/> 快照 + <c>TryGet</c> 收集（SPI 不暴露值枚举）。</remarks>
+    /// <remarks>返回快照数组，保证事件回调与缓存重建期间视图稳定。</remarks>
     public virtual IEnumerable<TAppContext> GetAllApps()
     {
         var snapshot = new List<TAppContext>();
@@ -148,7 +148,7 @@ public partial class DefaultAppManager<TAppContext> : IAppManager<TAppContext>, 
             return false;
         }
 
-        // G3/B8：懒加载项虽然尚未实例化，但"已声明"即视为存在（与 GetApp 命中后可见一致）。
+        // 懒加载项虽未实例化，"已声明"即视为存在（与命中后可见一致）。
         return _registry.TryGet(appKey, out _) || _lazyApps.ContainsKey(appKey);
     }
 }

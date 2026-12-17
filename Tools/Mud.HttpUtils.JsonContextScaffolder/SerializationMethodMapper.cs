@@ -13,11 +13,8 @@ namespace Mud.HttpUtils.JsonContextScaffolder;
 /// <see cref="SerializationMethod"/> 枚举 → 契约名称映射（脚手架工具内部辅助）。
 /// </summary>
 /// <remarks>
-/// [A-2] 历史上脚手架硬编码 <c>int → 名称</c> 映射表，与枚举声明<b>顺序耦合</b>——
-/// 成员重排/新增即静默分叉。本映射按<b>枚举成员</b>锚定（成员改名/删除即编译失败），
-/// 消除顺序耦合。归属脚手架工具内部而非 Attributes 包：Attributes 为纯元数据程序集
-///（仅 Attribute 类与枚举，零运行时行为），且唯一消费方是脚手架本身
-///（生成器侧为 <c>MethodAnalyzer.ReadSerializationMethodName</c> 内部入口，语义同为名称锚定）。
+/// 映射按枚举成员锚定（成员改名或删除即编译失败），与枚举声明顺序无关。
+/// 归属脚手架工具内部而非 Attributes 包：后者是纯元数据程序集，唯一消费方是脚手架本身。
 /// </remarks>
 internal static class SerializationMethodMapper
 {

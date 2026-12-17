@@ -8,21 +8,16 @@
 namespace Mud.HttpUtils.Attributes;
 
 /// <summary>
-/// 标记参数作为多部分表单数据（Multipart Form Data）。
+/// 标注参数作为多部分表单的一部分。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 应用于方法参数，指示该参数应作为 multipart/form-data 请求的一部分发送。
-/// 通常用于文件上传或包含文件和字段的混合表单。
-/// </para>
+/// 用于 multipart/form-data 请求，适用于文件上传或文件与字段混合的表单。
 /// </remarks>
 /// <example>
-/// <code>
 /// [Post("/api/upload")]
-/// Task&lt;UploadResult&gt; UploadFileAsync(
+/// Task&lt;UploadResult&gt; UploadAsync(
 ///     [MultipartForm] IFormFile file,
 ///     [MultipartForm] string description);
-/// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter, AllowMultiple = false)]
 public sealed class MultipartFormAttribute : Attribute

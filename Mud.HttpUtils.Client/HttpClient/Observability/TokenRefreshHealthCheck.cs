@@ -22,17 +22,12 @@ public sealed class TokenRefreshHealthCheck : IHealthCheck
     /// </summary>
     public const string Name = "mud_token_refresh";
 
-    /// <summary>
-    /// 初始化健康检查（DI 路径）。
-    /// </summary>
+    /// <summary>经依赖注入创建健康检查。</summary>
     /// <param name="options">健康检查配置选项。</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> 为 null。</exception>
     /// <remarks>
-    /// 本重载与 <see cref="TokenRefreshHealthCheck(TokenRefreshHealthCheckOptions)"/> 元数相同，
-    /// 而健康检查经 <c>AddCheck&lt;T&gt;</c> → <c>ActivatorUtilities.GetServiceOrCreateInstance&lt;T&gt;</c> 激活，
-    /// 两个构造在「<c>IOptions&lt;T&gt;</c> 已注册」时都可满足 ⇒ 抛"多个构造函数"异常。
-    /// 注意：该路径用 ActivatorUtilities（其<b>尊重</b>本特性），而非容器默认构造选择
-    /// （<c>AddHttpMessageHandler</c> / <c>AddSingleton&lt;T&gt;()</c> 那类路径<b>不</b>尊重，见。
+    /// 带 <c>ActivatorUtilitiesConstructorAttribute</c>，供 <see cref="ActivatorUtilities"/> 在两个参数个数相同的
+    /// 构造函数之间确定唯一入口，避免激活时报构造函数二义性。
     /// </remarks>
     [ActivatorUtilitiesConstructor]
     public TokenRefreshHealthCheck(IOptions<TokenRefreshHealthCheckOptions> options)
@@ -41,9 +36,7 @@ public sealed class TokenRefreshHealthCheck : IHealthCheck
         ValidateOptions();
     }
 
-    /// <summary>
-    /// 初始化健康检查（无 DI 场景）。
-    /// </summary>
+    /// <summary>不经容器创建健康检查。</summary>
     /// <param name="options">健康检查配置选项。</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> 为 null。</exception>
     public TokenRefreshHealthCheck(TokenRefreshHealthCheckOptions options)

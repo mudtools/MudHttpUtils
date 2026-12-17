@@ -9,12 +9,8 @@ using System.Collections.Concurrent;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 基于内存的 HTTP 响应缓存默认实现，支持 LRU 淘汰策略。
-/// </summary>
-/// <remarks>
-/// M5-HC-08：条目元数据不可变 + CAS（M2-#14）；值对象按引用共享 —— 命中返回同一实例，请勿修改。
-/// </remarks>
+/// <summary>提供基于内存的响应缓存（LRU 淘汰）。</summary>
+/// <remarks>命中返回缓存中的同一值对象实例，调用方不得修改；元数据不可变，并发读写安全。</remarks>
 public sealed class MemoryHttpResponseCache : IHttpResponseCache, IDisposable
 {
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
@@ -27,13 +23,8 @@ public sealed class MemoryHttpResponseCache : IHttpResponseCache, IDisposable
     private long _accessCounter;
     private bool _disposed;
 
-    /// <summary>
-    /// 距上次「Set 路径全表过期扫描」的累计写入次数（计数节流，P3-1）。
-    /// </summary>
-    /// <remarks>
-    /// 时间维度的过期清理已由 <c>CleanupIntervalSeconds</c> 定时器（<see cref="CleanupExpiredEntries"/>）覆盖，
-    /// 每次 Set 都做一次 O(N) 全表扫描属纯热路径开销；容量淘汰本身保持逐次执行（容量是硬约束）。
-    /// </remarks>
+    /// <summary>累计写入次数，达到阈值才执行全表过期扫描。</summary>
+    /// <remarks>时间维度的过期清理由定时器覆盖，避免每次 Set 都做全表扫描；容量淘汰仍逐次执行。</remarks>
     private int _setOperationsSinceSweep;
 
     /// <summary>Set 路径全表过期扫描的写入次数阈值（节流粒度）。</summary>
@@ -138,19 +129,15 @@ public sealed class MemoryHttpResponseCache : IHttpResponseCache, IDisposable
         if (TryGet<T>(key, out var cachedValue))
             return cachedValue;
 
-        // 单飞锁获取改为"自旋校验"。
-        // 原实现在 GetOrAdd 与 WaitAsync 之间的窗口内，锁可能被 PruneFetchLocks 回收
-        // （回收条件仅判 !_cache.ContainsKey，而回源中的键必然不在 _cache），
-        // 使同 key 的并发调用各自拿到不同锁并重复回源 —— 单飞语义失效。
-        // 修正：回收仅针对"无人持锁"的锁，且持有后校验引用仍为字典中的当前锁；
-        // 自旋上限 2 次，仍不稳定则放弃单飞直接回源（仅退化为并发回源，正确性不受影响）。
+        // 单飞：取锁后校验引用仍是字典中的当前锁，避免锁被回收后同 key 各持不同锁重复回源；
+        // 自旋上限 2 次，仍不稳定则放弃单飞直接回源（正确性不受影响）。
         SemaphoreSlim? fetchLock = null;
         var acquired = false;
         for (var attempt = 0; attempt < 2 && !acquired; attempt++)
         {
             var candidate = _fetchLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
 
-            // M3-#24：超限时回收"不在缓存中且无人持锁"的锁，防止无界增长
+            // 超限时回收「不在缓存中且无人持锁」的锁，防止无界增长
             PruneFetchLocks();
 
             await candidate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -226,26 +213,13 @@ public sealed class MemoryHttpResponseCache : IHttpResponseCache, IDisposable
         _disposed = true;
         _cleanupTimer?.Dispose();
 
-        // NEW-修复：不立即 Dispose fetchLock，避免在途 GetOrFetchAsync 的 finally 中 Release 抛 ObjectDisposedException
-        // 仅清空字典引用，SemaphoreSlim 由 GC 终结器释放
+        // 释放时不 Dispose 在途锁：避免并发 GetOrFetchAsync 的 finally 中 Release 抛异常，交由 GC 回收。
         _fetchLocks.Clear();
         _cache.Clear();
     }
 
-    /// <summary>
-    /// M3-#24 / fetch 锁超限回收 —— 移除"缓存条目已不存在<b>且当前无人持锁</b>"的锁。
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>修正</b>：回收条件原仅判 <c>!_cache.ContainsKey(key)</c>，而"正在回源"的键必然不在
-    /// <see cref="_cache"/> 中（回源完成后才经 <c>Set</c> 写入），故回源中的锁会被误回收，
-    /// 使同 key 的并发调用各自取到不同锁并重复回源 —— 破坏单飞语义。
-    /// 追加"无人持锁"条件可保证活跃回源中的锁不被回收。
-    /// </para>
-    /// <para>
-    /// Timer 清理与 GetOrFetchAsync 共用本方法，消除两份重复逻辑。
-    /// </para>
-    /// </remarks>
+    /// <summary>回收超出上限的闲置回源锁。</summary>
+    /// <remarks>只回收缓存中不存在且无人持锁的锁，活跃回源中的锁不会被移除，单飞语义因此成立。</remarks>
     private void PruneFetchLocks()
     {
         if (_fetchLocks.Count <= _maxFetchLocks)
@@ -271,7 +245,7 @@ public sealed class MemoryHttpResponseCache : IHttpResponseCache, IDisposable
 
         if (_fetchLocks.Count > _maxFetchLocks)
         {
-            // M3-#24：用 Trace 而非 Debug —— Release 构建下也可见，运维可接入 TraceListener 观测
+            // 用 Trace 而非 Debug —— Release 构建下也可见，便于运维观测
             System.Diagnostics.Trace.WriteLine(
             $"MemoryHttpResponseCache: fetch 锁数量 {_fetchLocks.Count} 超过上限 {_maxFetchLocks}，剩余键均在活跃回源中，等待下个清理周期");
         }

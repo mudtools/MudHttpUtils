@@ -109,15 +109,15 @@ public abstract partial class TokenManagerBase
     // 与 Mud.HttpUtils.Client 对同一权衡的登记口径一致，此处局部豁免。
 #pragma warning disable RS0026 // 请勿添加具有可选参数的多个重载：定位符重载刻意保留可选 CancellationToken
     /// <summary>
-    /// 按<b>定位符形态</b>的 <see cref="TokenScopeKey"/> 获取有效令牌（未命中则刷新）。
-    /// 与既有 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> <b>单缓存互通</b>：
+    /// 按定位符形态的 <see cref="TokenScopeKey"/> 获取有效令牌（未命中则刷新）。
+    /// 与既有 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> 单缓存互通：
     /// 按段映射到旧路径（<c>ForScope(t,a,s)</c> → <c>scopes = [s]</c>；<c>ForApp(t,a)</c> /
     /// <c>ForShared(t)</c> → <c>scopes = null</c>），同一归属键命中同一缓存条目。
     /// </summary>
     /// <param name="scopeKey">
-    /// 归属键（tokenType + appKey + scopeKey 三段式）。其中 <c>scopeKey</c> 段是<b>归属键</b>
+    /// 归属键（tokenType + appKey + scopeKey 三段式）。其中 <c>scopeKey</c> 段是归属键
     /// （如 <c>authCorpId</c>）而非 OAuth scope；<c>tokenType</c> / <c>appKey</c> 段仅做一致性校验，
-    /// <b>绝不参与缓存键</b>。
+    /// 绝不参与缓存键。
     /// </param>
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
     /// <returns>包含有效访问令牌的字符串。</returns>
@@ -129,8 +129,8 @@ public abstract partial class TokenManagerBase
     }
 
     /// <summary>
-    /// 按<b>定位符形态</b>的 <see cref="TokenScopeKey"/> 使缓存令牌失效。
-    /// 与既有 <see cref="InvalidateTokenAsync(string[], CancellationToken)"/> <b>单缓存互通</b>（段映射规则同上）。
+    /// 按定位符形态的 <see cref="TokenScopeKey"/> 使缓存令牌失效。
+    /// 与既有 <see cref="InvalidateTokenAsync(string[], CancellationToken)"/> 单缓存互通（段映射规则同上）。
     /// </summary>
     /// <param name="scopeKey">归属键（tokenType / appKey 段仅做一致性校验，绝不参与缓存键）。</param>
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
@@ -147,7 +147,7 @@ public abstract partial class TokenManagerBase
     /// 定位符形态的一致性校验——<c>tokenType</c> 段对照本管理器声明的
     /// <see cref="TokenType"/>（未声明则跳过）；<c>appKey</c> 段对照上下文 AppKey（即
     /// <see cref="BindTenantGuard(string, string?)"/> 绑定的租户键；尚未绑定 / 该段为空则跳过）。
-    /// 两段<b>只做校验</b>：不绑定、不参与缓存键（缓存键仍由 scopeKey 段经既有路径生成）。
+    /// 两段只做校验：不绑定、不参与缓存键（缓存键仍由 scopeKey 段经既有路径生成）。
     /// </summary>
     /// <param name="scopeKey">待校验的归属键定位符。</param>
     /// <exception cref="ArgumentException">任一段与当前已知取值不一致。</exception>

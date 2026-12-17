@@ -7,37 +7,23 @@
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// HTTP 头值合法性校验器。
-/// </summary>
+/// <summary>校验 HTTP 头值是否可安全发送。</summary>
 /// <remarks>
-/// <para>
-/// [GEN-18][§8.6] .NET Core / .NET 5+ 的 <c>HttpRequestHeaders.Add</c> 会校验头值并拒绝 CR/LF，
-/// 但 net4x / netstandard2.0 编译的 <c>HttpClient</c> 不校验 → 存在头部注入风险。
-/// 由生成器在 Header 发射处调用本校验器快速失败，收敛平台差异。
-/// </para>
-/// <para>
-/// M6-HC-24：校验口径扩展为「拒绝全部 C0 控制字符（U+0000-U+001F）与 DEL（U+007F），仅保留 HTAB（<c>\t</c>）」。
-/// 依据 RFC 7230 <c>field-value</c>：CR/LF 属头部注入，其余 C0 控制字符亦不被允许；HTAB 可作为可选空白保留，
-/// 故不拒绝（.NET 5+ 的实现同样放行 HTAB）。本类**无 TFM 分支**（单一实现），各目标框架行为一致。
-/// </para>
+/// 拒绝全部 C0 控制字符（U+0000-U+001F）与 DEL（U+007F），仅保留 HTAB；null 与空串视为合法。
+/// 无 TFM 分支，各目标框架行为一致；netstandard2.0 等不校验头值的平台依赖本类拦截头部注入。
 /// </remarks>
 public static class HttpHeaderValueValidator
 {
-    /// <summary>
-    /// 校验指定 HTTP 头值（或头名）是否合法。
-    /// </summary>
-    /// <param name="value">要校验的值。</param>
-    /// <returns>
-    /// <c>true</c> 表示合法（含 null / 空白）；<c>false</c> 表示含 CR/LF、其它 C0 控制字符或 DEL。
-    /// </returns>
-    /// <remarks>HTAB（<c>\t</c>）视为合法，与 RFC 7230 及 .NET 5+ 实现一致。</remarks>
+    /// <summary>校验指定 HTTP 头值或头名是否合法。</summary>
+    /// <param name="value">要校验的头值或头名。</param>
+    /// <returns>合法返回 <c>true</c>（含 null / 空白）；含控制字符或 DEL 返回 <c>false</c>。</returns>
+    /// <remarks>HTAB（<c>\t</c>）视为合法，与 RFC 7230 一致。</remarks>
     public static bool IsValid(string? value)
     {
         if (value is null || value.Length == 0)
             return true;
 
-        // 逐字符核对，避免分配 char[]（原实现仅查 CR/LF，漏检 \0 等其它控制字符）。
+        // 逐字符核对，避免分配 char[]。
         foreach (var c in value)
         {
             if ((c < 0x20 && c != '\t') || c == 0x7F)

@@ -10,7 +10,7 @@ using System.Text;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// 逐参数构造签名（不依赖 SymbolDisplay 的默认值格式化，见审计 F1）。
+/// 逐参数构造签名（不依赖 SymbolDisplay 的默认值格式化）。
 /// <para>
 /// 背景：<see cref="SymbolDisplayVisitor"/> 对「值类型参数 + <c>ExplicitDefaultValue == null</c>」
 /// （即 <c>CancellationToken ct = default</c> 的符号形态）输出的字面量随 Roslyn 宿主版本变化——

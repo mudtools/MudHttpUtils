@@ -11,23 +11,17 @@ namespace Mud.HttpUtils;
 /// 令牌归属绑定模式：声明令牌凭据的归属粒度，由 <see cref="TokenManagerBase.BindingMode"/> 消费并驱动租户绑定守卫分档。
 /// </summary>
 /// <remarks>
-/// <para><b>单一真源</b>：归属语义以本枚举为唯一裁决点。既有入口
-/// <see cref="TokenManagerBase.EnforceTenantBinding"/> 与 <see cref="ISharedTokenManager"/>
-/// 保留为 <see cref="TokenManagerBase.BindingMode"/> 默认值的<b>推导来源</b>，不再是守卫的独立开关；
-/// 派生类应只覆写其中一处，禁止双向覆写造成分歧。</para>
+/// 归属语义以本枚举为准；<see cref="TokenManagerBase.EnforceTenantBinding"/> 与 <see cref="ISharedTokenManager"/> 仅用于推导默认值。派生类只应覆写一处，避免分歧。
 /// </remarks>
 public enum TokenBindingMode
 {
     /// <summary>
-    /// 按应用（AppKey）绑定：管理器实例 bind-once 到单一 AppKey，跨 App 复用被拒绝。
-    /// 现行 <c>BindTenantGuard</c> 行为的逐位等价档（scopeKey 不参与绑定）。
+    /// 按应用（AppKey）绑定：实例 bind-once 到单一 AppKey，跨应用复用被拒绝，作用域键不参与绑定。
     /// </summary>
     PerApp = 0,
 
     /// <summary>
-    /// 按归属对（AppKey + ScopeKey）绑定：管理器实例 bind-once 到单一归属对，
-    /// 同对重复绑定幂等，任何一段不同的请求被拒绝。适用于「一企一份」等按归属键
-    /// （如 <c>authCorpId</c>）隔离凭据的场景。新增档位，仅显式覆写才启用。
+    /// 按归属对（AppKey 与 ScopeKey）绑定：同对重复绑定幂等，任一段不同即拒绝。适用于按归属键隔离凭据的场景。
     /// </summary>
     PerScope = 1,
 

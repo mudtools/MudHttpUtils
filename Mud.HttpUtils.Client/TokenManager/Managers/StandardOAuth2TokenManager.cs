@@ -13,7 +13,7 @@ namespace Mud.HttpUtils;
 public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
 {
     /// <summary>
-    /// 由 <c>AddMudHttpOAuth2TokenManager</c> 注册的<b>命名 HttpClient</b> 名称。
+    /// 由 <c>AddMudHttpOAuth2TokenManager</c> 注册的命名 HttpClient 名称。
     /// </summary>
     /// <remarks>
     /// 宿主可经 <c>IHttpClientFactory.CreateClient(StandardOAuth2TokenManager.HttpClientName)</c> 取到同一配置的客户端，
@@ -85,7 +85,7 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     /// <param name="secretProvider">安全密钥提供程序（可选）。</param>
     /// <param name="contentSerializer">HTTP 内容序列化器（可选）。</param>
     /// <remarks>
-    /// <see cref="ClientSecretCache"/> 的 TTL <b>同样支持热更新</b> —— 每次解析密钥时
+    /// <see cref="ClientSecretCache"/> 的 TTL 同样支持热更新 —— 每次解析密钥时
     /// 读取 <see cref="OAuth2Options.ClientSecretCacheTtlSeconds"/> 的当前值；
     /// 其余选项（<see cref="OAuth2Options.TokenEndpoint"/> / <see cref="OAuth2Options.ClientSecret"/> 等）
     /// 在下一次刷新时自动拾取新值。
@@ -439,11 +439,9 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 同 <see cref="RefreshTokenCoreAsync"/>，不自行写缓存。
-    /// P2.3（TK-02）按 scopeKey 隔离刷新链路：优先读取该作用域的缓存 refresh_token。
-    /// 跨作用域回退默认关闭（<see cref="OAuth2Options.AllowDefaultScopeRefreshTokenFallback"/>）：
-    /// 对签发绑定 audience/scope 的 refresh_token 的 IdP，默认作用域凭据换取当前 scope 令牌 = 越权。
-    /// invalid_grant 清除 + 回退（同 <see cref="RefreshTokenCoreAsync"/>）。
+    /// 按作用域缓存键隔离刷新链路，只使用该作用域缓存的 refresh_token；不自行写缓存。
+    /// 跨作用域回退默认关闭（<see cref="OAuth2Options.AllowDefaultScopeRefreshTokenFallback"/>）：绑定 audience/scope 的
+    /// refresh_token 被跨作用域复用等于越权；invalid_grant 时清除缓存并回退 client_credentials。
     /// </remarks>
     protected override async Task<CredentialToken> RefreshTokenWithScopesAsync(string[]? scopes, CancellationToken cancellationToken)
     {
@@ -491,10 +489,7 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 修复 <c>ITokenManager.GetTokenAsync(scopes)</c> 契约静默失效。
-    /// 基类 <see cref="TokenManagerBase.GetTokenAsync(string[], CancellationToken)"/> 的默认实现忽略 scopes
-    /// 并转调无参重载，而本类此前<b>只覆写了无参重载</b> —— 调用方以为拿到了受限作用域令牌，
-    /// 实际返回的是默认作用域令牌（scope 错配，且默认作用域可能权限更宽）。
+    /// 覆写带作用域的重载，确保 scopes 生效：基类默认实现忽略 scopes 并转调无参重载，会返回默认作用域令牌。
     /// </remarks>
     public override Task<string> GetTokenAsync(string[]? scopes, CancellationToken cancellationToken = default)
     {
@@ -635,10 +630,8 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     /// <param name="parameters">令牌请求参数字典。公共客户端（空 Secret）时 <c>client_id</c> 补入此字典（走请求体）。</param>
     /// <param name="clientSecret">已解析的客户端密钥（由调用方通过 <see cref="GetClientSecretAsync"/> 获取后传入）。</param>
     /// <remarks>
-    /// TM-04 修复：密钥由调用方异步解析后传入，消除 Lazy 路径的阻塞与竞态。
-    /// SR-L7（P2.3，D8-3）修复：useClientAuth 且 Secret 为空时不再发送
-    /// <c>"Basic base64(clientId:)"</c> 弱凭据头，改为 <c>client_id</c> 走请求体
-    /// （RFC 6749 §2.3.1 公共客户端标准行为）。
+    /// 密钥由调用方异步解析后传入，避免在此路径阻塞。
+    /// 密钥为空时按公共客户端处理：不发 Basic 头，改以 client_id 走请求体（RFC 6749 §2.3.1）。
     /// </remarks>
     private void ApplyClientAuthentication(
     HttpRequestMessage request, Dictionary<string, string> parameters, string? clientSecret)
@@ -680,26 +673,19 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     }
 
     /// <summary>
-    /// R-P2-05（C3）：释放管理器 —— 先清除客户端密钥缓存中的明文，再委托基类释放（令牌缓存 / 定时器 / 锁表）。
+    /// 释放管理器：先清除客户端密钥缓存中的明文，再委托基类释放令牌缓存、定时器与锁表。
     /// </summary>
     /// <param name="disposing">是否由 <see cref="IDisposable.Dispose"/> 调用（<c>false</c> 为终结器路径）。</param>
     /// <remarks>
-    /// <para>
-    /// <b>契约（务必保持）</b>：基类 <c>TokenManagerBase.Dispose(bool)</c> <b>不以</b> <c>_disposed</c> 早退 ——
-    /// 派生类的任何清理都必须在调用 <c>base.Dispose(disposing)</c> <b>之前</b>完成，
-    /// 且<b>无论</b>标志状态都<b>必须</b>调用 base，否则基类的定时器 / 缓存 / 锁表释放会被整体跳过。
-    /// </para>
-    /// <para>
-    /// 该区域历史上出过三次回归（），故由
-    /// <c>TokenManagerDisposeChainTests</c> 固定三条：密钥缓存已清零、基类资源已释放、重复 Dispose 安全。
-    /// </para>
+    /// 派生类清理必须在调用基类 Dispose 之前完成，且无论状态如何都要调用基类，
+    /// 否则定时器、缓存与锁表的释放会被整体跳过。
     /// </remarks>
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            // 解除 client_secret 明文引用（幂等）；ClientSecretCache.Dispose 刻意不 Dispose 内部闸门，
-            // 故在途 GetAsync 的 Release 仍然安全。
+            // 解除 client_secret 明文引用（幂等）；密钥缓存的 Dispose 不释放内部闸门，
+            // 故在途 GetAsync 的释放调用仍然安全。
             _clientSecretCache.Dispose();
         }
 
@@ -707,7 +693,7 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     }
 
     /// <summary>
-    /// R-P2-05 测试观测钩子：客户端密钥缓存中是否仍持有明文（释放后应为 <c>false</c>）。
+    /// 测试观测钩子（经 InternalsVisibleTo 使用）：客户端密钥缓存中是否仍持有明文，释放后应为 <c>false</c>。
     /// </summary>
     internal bool ClientSecretCacheHasValueForTest => _clientSecretCache.HasCachedValueForTest;
 

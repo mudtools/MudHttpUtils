@@ -1,36 +1,16 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 基于内存的加密令牌存储实现，提供自动加密/解密功能的令牌存储。
+/// 以密文存放令牌的内存存储。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此类继承 <see cref="MemoryTokenStore"/> 并实现 <see cref="IEncryptedTokenStore"/> 接口，
-/// 在内存存储的基础上增加了自动加密和解密功能。所有写入的令牌数据都会先经过加密处理，
-/// 读取时自动解密，确保敏感信息在内存中以密文形式存储。
-/// </para>
-/// <para>
-/// 实现特点：
-/// <list type="bullet">
-/// <item>自动加密：写入令牌时自动调用 <see cref="IEncryptionProvider.Encrypt"/> 加密</item>
-/// <item>自动解密：读取令牌时自动调用 <see cref="IEncryptionProvider.Decrypt"/> 解密</item>
-/// <item>透明存储：对调用方完全透明，使用方式与普通存储一致</item>
-/// <item>继承特性：保留 <see cref="MemoryTokenStore"/> 的线程安全和过期检查特性</item>
-/// </list>
-/// </para>
-/// <para>
-/// 注意：加密操作会带来一定的性能开销，适用于对安全性要求较高的场景。
-/// 如果性能敏感且安全要求不高，可直接使用 <see cref="MemoryTokenStore"/>。
-/// </para>
+/// 写入前加密、读取后解密，对调用方完全透明，并保留 <see cref="MemoryTokenStore"/> 的线程安全与过期检查。
+/// 同一读写链路只允许一层加密：使用本类时缓存层不得再叠加 <see cref="EncryptedTokenCache{T}"/>，反之亦然。
 /// </remarks>
 /// <example>
 /// <code>
-/// // 注册到依赖注入容器（持久化 SPI 的加密装饰 —— 同一读写链路只允许一层加密：
-/// // 已用本类时，缓存层不要再套 EncryptedTokenCache&lt;T&gt;，反之亦然）
 /// services.AddSingleton&lt;IEncryptionProvider, AesEncryptionProvider&gt;();
 /// services.AddSingleton&lt;IEncryptedTokenStore, MemoryEncryptedTokenStore&gt;();
-///
-/// // 使用存储（加密/解密完全透明）
 /// var store = serviceProvider.GetRequiredService&lt;IEncryptedTokenStore&gt;();
 /// await store.SetAccessTokenAsync("TenantAccessToken", "sensitive_token", 3600);
 /// var token = await store.GetAccessTokenAsync("TenantAccessToken"); // 自动解密返回
@@ -41,10 +21,10 @@ public class MemoryEncryptedTokenStore : MemoryTokenStore, IEncryptedTokenStore
     private readonly IEncryptionProvider _encryptionProvider;
 
     /// <summary>
-    /// 初始化 <see cref="MemoryEncryptedTokenStore"/> 类的新实例。
+    /// 初始化 <see cref="MemoryEncryptedTokenStore"/> 实例。
     /// </summary>
     /// <param name="encryptionProvider">加密提供程序，用于令牌的加密和解密。</param>
-    /// <exception cref="ArgumentNullException">当 <paramref name="encryptionProvider"/> 为 null 时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="encryptionProvider"/> 为 null。</exception>
     public MemoryEncryptedTokenStore(IEncryptionProvider encryptionProvider)
     {
         _encryptionProvider = encryptionProvider ?? throw new ArgumentNullException(nameof(encryptionProvider));

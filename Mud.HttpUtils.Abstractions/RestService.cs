@@ -13,30 +13,12 @@ using System.Net.Http;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 提供源生成 API 客户端的静态工厂方法（AOT 安全，无反射回退）。
+/// 创建源生成 API 客户端的静态工厂。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 提供两种入口：
-/// </para>
-/// <list type="bullet">
-///   <item>
-///     <term><see cref="ForGenerated{T}(IServiceProvider)"/></term>
-///     <description>从依赖注入容器解析源生成的 API 客户端实现。</description>
-///   </item>
-///   <item>
-///     <term><see cref="ForGenerated{T}(HttpClient, GeneratedClientOptions?)"/></term>
-///     <description>不依赖 DI 容器，直接通过 <see cref="HttpClient"/> + 可选 <see cref="GeneratedClientOptions"/> 创建（AOT 场景推荐）。</description>
-///   </item>
-/// </list>
-/// <para>
-/// 无 DI 入口通过源生成器在编译期生成的工厂委托（<see cref="RegisterGeneratedFactory{T}"/>）创建实现，
-/// 可选通过 <c>[ModuleInitializer]</c> 自动注册（net5.0+）。netstandard2.0 需手动调用注册或使用 DI 入口。
-/// </para>
-/// <para>
-/// 若接口未标记 <c>[HttpClientApi]</c> 特性或未注册源生成实现，<c>ForGenerated&lt;T&gt;</c>
-/// 将抛出 <see cref="InvalidOperationException"/> 指回生成输出。
-/// </para>
+/// 提供容器解析与直连 HttpClient 两个入口，后者不依赖容器，适用于 AOT 发布场景。
+/// 无容器入口依赖源生成器注册的工厂委托：net5.0 及以上经模块初始化自动注册，netstandard2.0 需手动注册。
+/// 接口未标记生成特性或未注册实现时抛 <see cref="InvalidOperationException"/>。
 /// </remarks>
 public static class RestService
 {
@@ -50,33 +32,18 @@ public static class RestService
     private static readonly ConcurrentDictionary<Type, Func<HttpClient, GeneratedClientOptions?, object>> _generatedFactories = new();
 
     /// <summary>
-    /// 获取或设置是否启用「仅生成模式」守护。
+    /// 获取或设置是否启用仅生成模式守护。
     /// </summary>
-    /// <value>默认 <c>false</c>。设为 <c>true</c> 时，未注册生成工厂的接口将抛出明确异常而非回退反射。</value>
-    /// <remarks>
-    /// <para>
-    /// 用于 AOT 场景的显式守护：确保所有接口均有源生成实现，避免运行时反射回退导致 AOT 失败。
-    /// </para>
-    /// <para>
-    /// 默认 <c>false</c> 不改变现有行为。AOT 发布场景建议设为 <c>true</c> 以在启动时即发现遗漏。
-    /// </para>
-    /// </remarks>
+    /// <value>默认 <c>false</c>；为 <c>true</c> 时未注册生成工厂即抛异常，不回退反射。</value>
+    /// <remarks>AOT 发布场景建议设为 <c>true</c>，以便在启动期发现遗漏的生成实现。</remarks>
     public static bool GeneratedOnlyMode { get; set; }
 
     /// <summary>
-    /// 注册源生成的 API 客户端工厂委托（供源生成器调用）。
+    /// 注册源生成的客户端工厂，供生成器调用。
     /// </summary>
-    /// <typeparam name="T">标记了 <c>[HttpClientApi]</c> 特性的接口类型。</typeparam>
-    /// <param name="factory">工厂委托：接收 <see cref="HttpClient"/> 与可选 <see cref="GeneratedClientOptions"/>，返回实现实例。</param>
-    /// <remarks>
-    /// <para>
-    /// 此方法由源生成器生成的 <c>[ModuleInitializer]</c> 代码自动调用（net5.0+），
-    /// 也可由消费方手动调用以支持 netstandard2.0。
-    /// </para>
-    /// <para>
-    /// 工厂委托内部负责构造 <c>IHttpRequestExecutor</c> 等依赖，调用方无需提供。
-    /// </para>
-    /// </remarks>
+    /// <typeparam name="T">标记生成特性的接口类型。</typeparam>
+    /// <param name="factory">工厂委托：接收 <see cref="HttpClient"/> 与可选配置，返回实现实例。</param>
+    /// <remarks>生成器在模块初始化代码中调用（net5.0 及以上）；netstandard2.0 需由消费方手动调用。</remarks>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void RegisterGeneratedFactory<T>(
         Func<HttpClient, GeneratedClientOptions?, T> factory)
@@ -89,17 +56,12 @@ public static class RestService
     }
 
     /// <summary>
-    /// 从依赖注入容器解析源生成的 API 客户端实现。
+    /// 从容器解析源生成的 API 客户端。
     /// </summary>
-    /// <typeparam name="T">标记了 <c>[HttpClientApi]</c> 特性的接口类型。</typeparam>
+    /// <typeparam name="T">标记生成特性的接口类型。</typeparam>
     /// <param name="serviceProvider">依赖注入服务提供者。</param>
-    /// <returns>源生成的 API 客户端实例。</returns>
-    /// <exception cref="InvalidOperationException">
-    /// 当 <typeparamref name="T"/> 未在容器中注册时抛出。
-    /// 请确保：
-    /// (1) 接口标记了 <c>[HttpClientApi]</c> 特性；
-    /// (2) 已调用 <c>AddMudHttpGeneratedClient&lt;T&gt;()</c> 或 <c>AddWebApiHttpClient()</c> 注册。
-    /// </exception>
+    /// <returns>客户端实例。</returns>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> 未在容器中注册。</exception>
     public static T ForGenerated<T>(IServiceProvider serviceProvider) where T : class
     {
         if (serviceProvider == null)
@@ -128,33 +90,24 @@ public static class RestService
     }
 
     /// <summary>
-    /// 不依赖 DI 容器，直接通过 <see cref="HttpClient"/> 创建源生成的 API 客户端实现（AOT 安全入口）。
+    /// 由 <see cref="HttpClient"/> 创建源生成的 API 客户端。
     /// </summary>
-    /// <typeparam name="T">标记了 <c>[HttpClientApi]</c> 特性的接口类型。</typeparam>
-    /// <param name="client">用于发送 HTTP 请求的 <see cref="HttpClient"/> 实例。</param>
-    /// <param name="options">可选配置（携带序列化器/缓存/弹性等服务依赖）。为 null 时使用默认实现。</param>
-    /// <returns>源生成的 API 客户端实例。</returns>
-    /// <exception cref="InvalidOperationException">
-    /// 当 <typeparamref name="T"/> 未注册生成工厂时抛出。
-    /// 请确保：
-    /// (1) 接口标记了 <c>[HttpClientApi]</c> 特性；
-    /// (2) 源生成器已运行并生成工厂注册代码；
-    /// (3) 若目标框架为 netstandard2.0，需手动调用 <see cref="RegisterGeneratedFactory{T}"/>（不支持 ModuleInitializer）。
-    /// </exception>
+    /// <typeparam name="T">标记生成特性的接口类型。</typeparam>
+    /// <param name="client">发送请求的 <see cref="HttpClient"/> 实例。</param>
+    /// <param name="options">可选配置，携带序列化、缓存、弹性等依赖；为 null 时使用默认实现。</param>
+    /// <returns>客户端实例。</returns>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> 未注册生成工厂。</exception>
     /// <remarks>
-    /// <para>
-    /// 此入口不依赖 <see cref="IServiceProvider"/>，适用于无 DI 容器或 AOT 发布场景。
-    /// 工厂委托由源生成器在编译期生成，通常通过 <c>[ModuleInitializer]</c> 自动注册（net5.0+）。
-    /// </para>
-    /// <para>
-    /// <b>使用示例</b>：
+    /// 不依赖容器，适用于无容器或 AOT 发布场景；工厂委托由生成器在编译期生成，net5.0 及以上经模块初始化自动注册。
+    /// netstandard2.0 需手动调用 <see cref="RegisterGeneratedFactory{T}"/>。
+    /// </remarks>
+    /// <example>
     /// <code>
     /// using var httpClient = new HttpClient { BaseAddress = new Uri("https://api.example.com") };
     /// var api = RestService.ForGenerated&lt;IUserApi&gt;(httpClient);
     /// var user = await api.GetUserAsync(1);
     /// </code>
-    /// </para>
-    /// </remarks>
+    /// </example>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026",
         Justification = "Source generator guarantees factory registration at compile time via ModuleInitializer or manual RegisterAllFactories() call.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",

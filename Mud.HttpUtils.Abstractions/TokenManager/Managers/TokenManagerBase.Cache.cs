@@ -14,10 +14,11 @@ namespace Mud.HttpUtils;
 public abstract partial class TokenManagerBase
 {
     /// <summary>
-    /// 生成作用域缓存键。null 或空数组返回 "default"。
-    /// 规范化统一委托 <see cref="ScopeKeyBuilder"/>（Distinct/Ordinal/排序）单一实现。
-    /// 行为差异（{"a","a"} 从 "a,a" 变 "a"、大小写不同 scope 不再分裂）属键规范化，记入变更说明。
+    /// 生成作用域缓存键，null 或空数组返回默认键。
     /// </summary>
+    /// <remarks>
+    /// 规范化由 <see cref="ScopeKeyBuilder"/> 统一完成：去重、Ordinal 排序，等价作用域集合命中同一键。
+    /// </remarks>
     /// <param name="scopes">令牌作用域数组。</param>
     /// <returns>缓存键字符串。</returns>
     protected string GetScopeKey(string[]? scopes)
@@ -50,8 +51,7 @@ public abstract partial class TokenManagerBase
     }
 
     /// <summary>
-    /// 从缓存中获取默认作用域的令牌信息，如果不存在或已过期则返回 null。
-    /// P2.3（TK-02）保留兼容层：委托 <see cref="GetCachedCredentialToken(string)"/> 读取默认作用域。
+    /// 从缓存中获取默认作用域的令牌，不存在或已过期时返回 null。
     /// </summary>
     /// <returns>缓存中的令牌信息，如果不存在或已过期则返回 null。</returns>
     protected CredentialToken? GetCachedCredentialToken()
@@ -205,10 +205,7 @@ public abstract partial class TokenManagerBase
     }
 
     /// <summary>
-    /// S2-2（治理方案）：异步读穿透探测 —— 当缓存实现 <see cref="IAsyncTokenCache{T}"/> 时，
-    /// 经 <see cref="IAsyncTokenCache{T}.GetAsync"/> 读取（桥接器实现下：镜像未命中直达 store），
-    /// 有效则返回；否则返回 null。非异步缓存同步返回 null（ValueTask 同步完成路径，无分配）。
-    /// 有效性判定与 <see cref="TryGetValidToken"/> 严格同源（TokenExpiryPolicy + TTL 感知阈值）。
+    /// 异步读穿透探测：缓存实现 <see cref="IAsyncTokenCache{T}"/> 时经其异步读取并做有效性判定，否则返回 null。
     /// </summary>
     private async ValueTask<CredentialToken?> TryGetValidTokenThroughAsync(string scopeKey, CancellationToken cancellationToken)
     {
@@ -220,8 +217,7 @@ public abstract partial class TokenManagerBase
     }
 
     /// <summary>
-    /// 凭据令牌可用性判定（TryGetValidToken 与 S2 异步探测共用的单一实现）。
-    /// 有效期判定委托 TokenExpiryPolicy；TTL 感知阈值钳位。
+    /// 判定凭据令牌是否可用（有效期经 <see cref="TokenExpiryPolicy"/> 与 TTL 感知阈值钳位）。
     /// </summary>
     private bool IsCredentialTokenUsable(CredentialToken? entry)
     {

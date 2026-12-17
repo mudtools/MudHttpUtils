@@ -15,19 +15,9 @@ namespace Mud.HttpUtils.Resilience;
 /// 按应用解析弹性策略的解析器工厂实现。
 /// </summary>
 /// <remarks>
-/// 通过选项工厂函数为每个应用创建独立的 <see cref="PollyResiliencePolicyProvider"/> 和
-/// <see cref="ResiliencePolicyResolver"/> 实例，实现 per-app 弹性策略隔离。
-/// 创建后的实例按 appKey 缓存，后续请求复用。
-/// 支持 <see cref="Invalidate"/> / <see cref="InvalidateAll"/> 清空缓存，
-/// 以及通过 <see cref="SubscribeToOptionChanges"/> 订阅选项变更自动清空。
+/// 每个应用持有独立的 <see cref="PollyResiliencePolicyProvider"/> 与 <see cref="ResiliencePolicyResolver"/>，
+/// 按 appKey 缓存复用。容量与淘汰策略见 ADR-004。
 /// </remarks>
-/// <remarks>
-/// 初始化 <see cref="AppResiliencePolicyResolver"/> 实例。
-/// </remarks>
-/// <param name="optionsFactory">按 appKey 获取 <see cref="ResilienceOptions"/> 的工厂函数。返回 null 表示该应用无专属策略。</param>
-/// <param name="logger">日志记录器（可选）。</param>
-/// <param name="maxCachedApps">per-app 缓存上限，默认 1024。</param>
-/// <exception cref="ArgumentNullException">当 <paramref name="optionsFactory"/> 为 null 时抛出。</exception>
 public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, IDisposable
 {
     private readonly Func<string, ResilienceOptions?> _optionsFactory;
@@ -35,19 +25,8 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
     private readonly int _maxCachedApps;
 
     /// <summary>
-    /// per-app 解析器缓存（AM2-18/19）：<see cref="BoundedAppCache{TValue}"/> 统一提供
-    /// "独立计数 + 容量上限 + 最旧淘汰 + 失效"，热路径命中零分配。
+    /// per-app 解析器缓存：容量上限 + 最旧淘汰 + 显式失效，热路径命中零分配。
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>修复点</b>：此前用 <c>ConcurrentDictionary.Count</c>（O(n) 且取全部桶锁）+ 未缓存的
-    /// <c>GetOrAdd(key, lambda)</c>（每次未命中分配闭包）；且超限分支<b>每请求</b>
-    /// <c>new PollyResiliencePolicyProvider</c> ⇒ 熔断器每次归零，等于没有熔断。
-    /// </para>
-    /// <para>
-    /// 现在超限时淘汰最旧 25% 再插入 ⇒ 近期活跃应用的熔断状态保持连续。
-    /// </para>
-    /// </remarks>
     private readonly BoundedAppCache<IResiliencePolicyResolver> _resolvers;
 
     private IDisposable? _optionsSubscription;
@@ -89,13 +68,15 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
     private IResiliencePolicyResolver? CreateResolverOrNull(string appKey)
     {
         var options = _optionsFactory(appKey);
-        return options is null ? null : CreateResolver(options);
+        return options is null ? null : CreateResolver(options, appKey);
     }
 
-    private IResiliencePolicyResolver CreateResolver(ResilienceOptions options)
+    private IResiliencePolicyResolver CreateResolver(ResilienceOptions options, string appKey)
     {
-        // 为每个应用创建独立的 PollyResiliencePolicyProvider 实例
-        var provider = new PollyResiliencePolicyProvider(options, _logger);
+        // 为每个应用创建独立的 PollyResiliencePolicyProvider 实例；
+        // CR-02：注入应用作用域前缀，使熔断状态按应用隔离并可随应用失效清理。
+        var provider = new PollyResiliencePolicyProvider(
+            options, _logger, appKey + CircuitBreakerStateObserver.AppScopeSeparator);
         var resolver = new ResiliencePolicyResolver(
             provider,
             Microsoft.Extensions.Options.Options.Create(options),
@@ -106,10 +87,23 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
     /// <summary>清空指定应用的缓存（应用被注销/配置变更时调用）。</summary>
     /// <param name="appKey">应用标识。</param>
     /// <returns>确实移除返回 <c>true</c>。</returns>
-    public bool Invalidate(string appKey) => _resolvers.Invalidate(appKey);
+    public bool Invalidate(string appKey)
+    {
+        if (string.IsNullOrEmpty(appKey))
+            return false;
+
+        // CR-02：同步清理该应用的熔断状态（前缀 = appKey + 分隔符），避免应用失效后状态残留。
+        CircuitBreakerStateObserver.RemoveByPrefix(appKey + CircuitBreakerStateObserver.AppScopeSeparator);
+        return _resolvers.Invalidate(appKey);
+    }
 
     /// <summary>清空全部 per-app 缓存。</summary>
-    public void InvalidateAll() => _resolvers.InvalidateAll();
+    public void InvalidateAll()
+    {
+        // CR-02：清理所有应用作用域的熔断状态（不影响全局单例提供器的无前缀状态）。
+        CircuitBreakerStateObserver.ClearAppScoped();
+        _resolvers.InvalidateAll();
+    }
 
     /// <summary>订阅弹性选项变更并清空 per-app 缓存，使 IOptionsMonitor 热更新对 per-app 策略生效。</summary>
     internal void SubscribeToOptionChanges(IOptionsMonitor<ResilienceOptions> monitor)
@@ -119,5 +113,10 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
     }
 
     /// <inheritdoc/>
-    public void Dispose() => _optionsSubscription?.Dispose();
+    public void Dispose()
+    {
+        // CR-02：容器释放时清理该解析器维护的所有应用作用域熔断状态。
+        CircuitBreakerStateObserver.ClearAppScoped();
+        _optionsSubscription?.Dispose();
+    }
 }

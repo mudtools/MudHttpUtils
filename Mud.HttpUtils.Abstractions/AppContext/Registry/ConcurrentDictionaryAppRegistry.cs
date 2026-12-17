@@ -10,11 +10,10 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// <see cref="IAppRegistry{TAppContext}"/> 的默认实现 —— 基于 <see cref="ConcurrentDictionary{TKey, TValue}"/>。
+/// 基于并发字典的默认应用上下文注册表。
 /// </summary>
 /// <remarks>
-/// <c>DefaultAppManager{TAppContext}</c> 在未注入自定义注册表时使用本实现，
-/// 保持与历史行为一致（大小写敏感、CAS 更新语义由底层字典保证）。
+/// 未注入自定义注册表时由 <see cref="DefaultAppManager{TAppContext}"/> 使用；键按序数比较，线程安全。
 /// </remarks>
 /// <typeparam name="TAppContext">应用上下文类型。</typeparam>
 public sealed class ConcurrentDictionaryAppRegistry<TAppContext> : IAppRegistry<TAppContext>

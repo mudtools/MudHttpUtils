@@ -14,17 +14,12 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Mud.HttpUtils.Analyzers;
 
 /// <summary>
-/// <c>ITokenManager</c> 生命周期诊断分析器（/ C5，TK-24）。
+/// 报告令牌管理器生命周期注册错误。
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>ITokenManager</c> 的实现类内部维护令牌缓存与并发锁（如 <c>TokenManagerBase</c>），
-/// 必须注册为 <b>Singleton</b> 以全局共享缓存、避免并发安全机制失效与冗余刷新。
-/// </para>
-/// <para>
-/// 本分析器检查 <c>IServiceCollection</c> 的 DI 注册调用（<c>AddScoped</c>/<c>AddTransient</c>/
-/// <c>TryAddScoped</c>/<c>TryAddTransient</c>），当被注册的类型为 <c>ITokenManager</c> 或其实现时，
-/// 发出 <b>MUD004</b> Warning。
+/// ITokenManager 实现内部持有令牌缓存与并发锁，必须注册为 Singleton。检查 AddScoped、AddTransient、
+/// TryAddScoped、TryAddTransient 调用，被注册类型为 ITokenManager 或其实现时报告 MUD004（Warning）。
 /// </para>
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -68,7 +63,7 @@ public class TokenManagerLifetimeAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// SR-L6（P3.9，D13）：接口方法（含接口成员声明）携带 [Token(InjectionMode = Query)] 时
+    /// 接口方法（含接口成员声明）携带 [Token(InjectionMode = Query)] 时
     /// 报 Info 诊断——Query 模式令牌进入 URL，代理/访问日志/浏览器历史不可控，生产环境建议 Header。
     /// </summary>
     private static void AnalyzeMethodDeclaration(SyntaxNodeAnalysisContext context)
@@ -158,7 +153,7 @@ public class TokenManagerLifetimeAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// F-1（G-1）：判定方法的有效 <c>[Token(Disabled = ...)]</c> 是否为 <c>true</c>（免令牌 opt-out）。
+    /// 判定方法的有效 <c>[Token(Disabled = ...)]</c> 是否为 <c>true</c>（免令牌 opt-out）。
     /// 有效级与生成器一致（「方法级覆盖接口级」）：方法级显式取值优先，未标注时取接口级。
     /// 仅认布尔字面量 —— 非字面量保守视为未禁用（安全告警不得默认静音，与 <see cref="HasJustification"/> 同口径）。
     /// </summary>
@@ -194,7 +189,7 @@ public class TokenManagerLifetimeAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// F6(b)：判定 <c>[Token]</c> 是否带有<b>非空</b> <c>Justification</c> 理由
+    /// 判定 <c>[Token]</c> 是否带有非空 <c>Justification</c> 理由
     /// （成员级一等豁免；空值/空白不构成豁免，仍告警）。
     /// </summary>
     private static bool HasJustification(AttributeSyntax tokenAttribute)

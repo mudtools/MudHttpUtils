@@ -11,16 +11,11 @@ using System.Text.Json.Serialization;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 处理 <see cref="ProblemDetails.Extensions"/>（<c>Dictionary&lt;string, object?&gt;</c>）的值类型推断转换器。
+/// 将 JSON 字面量推断为 CLR 类型。
 /// </summary>
 /// <remarks>
-/// <para>
-/// JSON 字面量（string/number/bool/null）推断为对应 CLR 类型：
-/// <c>"hello"</c> → <c>string</c>，<c>42</c> → <c>decimal</c>，<c>true</c> → <c>bool</c>，<c>null</c> → <c>null</c>。
-/// </para>
-/// <para>
-/// <b>Native AOT 注意</b>：此转换器使用 <c>JsonElement.GetDecimal</c> / <c>GetString</c> 等 API，AOT 安全。
-/// </para>
+/// 服务于 ProblemDetails.Extensions 的 object 值：字符串读为 string、数字读为 decimal、
+/// 布尔读为 bool、null 保持 null，其余保留为 <see cref="JsonElement"/>。不使用反射，Native AOT 安全。
 /// </remarks>
 internal sealed class ObjectToInferredTypesConverter : JsonConverter<object?>
 {
@@ -40,9 +35,8 @@ internal sealed class ObjectToInferredTypesConverter : JsonConverter<object?>
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 与 <see cref="Read"/> 的产出集合严格对称（<c>bool</c>/<c>decimal</c>/<c>string</c>/<c>null</c>/<c>JsonElement</c>），
-    /// 完全使用 <see cref="Utf8JsonWriter"/> 原生 API 写入，无需任何反射或动态代码（Native AOT 安全）。
-    /// 额外覆盖 <c>double</c>/<c>int</c>/<c>long</c>（消费方手工塞入 <c>Dictionary&lt;string, object&gt;</c> 时的防御性分支）。
+    /// 与 <see cref="Read"/> 的产出严格对称，额外接受 double/float/int/long 等数值类型。
+    /// 全程使用 <see cref="Utf8JsonWriter"/> 原生 API，无需反射或动态代码。
     /// </remarks>
     public override void Write(Utf8JsonWriter writer, object? value, JsonSerializerOptions options)
     {
@@ -76,7 +70,7 @@ internal sealed class ObjectToInferredTypesConverter : JsonConverter<object?>
                 je.WriteTo(writer);
                 break;
             default:
-                // [S-1] 不引入反射（AOT 安全）；未知类型退化为类型占位而非 ToString 全文，
+                // 不引入反射（AOT 安全）；未知类型退化为类型占位而非 ToString 全文，
                 // 防止对象内部状态经 ProblemDetails.Extensions 旁路输出（可能绕过脱敏管线）。
                 writer.WriteStringValue($"[unserializable:{value.GetType().Name}]");
                 break;

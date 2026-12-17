@@ -8,7 +8,7 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// [F10 修复] 运行期 AOT 模式。
+/// 运行期 AOT 模式。
 /// <para>语义：<c>IsAotCompatible</c> 是「启用 AOT/裁剪分析器」的编译期开关（类库为获得 IL 警告而设置），
 /// 不表示产物以 Native AOT 发布。原实现以 <c>IsAotCompatible || PublishAot</c> 判定，导致 JIT 部署的库项目在
 /// <c>IsAotCompatible=true</c> 时被误判为 AOT——XML 方法直接 Error 阻断构建。</para>
@@ -22,17 +22,14 @@ internal enum AotRuntimeMode
 }
 
 /// <summary>
-/// [F10] Native AOT 运行期模式的集中判定。
-/// <para>优先级：<c>MudAotRuntimeMode</c> 显式配置 &gt; <c>PublishAot</c> &gt; <c>IsAotCompatible</c>（仅降级提示）。</para>
-/// <para>
-/// [P2-5] 语义漂移防线：本类的三态判定语义在以下位置被复刻，修改时必须同步：
-/// <list type="bullet">
-/// <item><c>Mud.HttpUtils.Attributes/build/Mud.HttpUtils.JsonContextScaffolder.targets</c> — MSBuild DSL 复刻 <c>MudEnableJsonContextScaffolder</c> 判定</item>
-/// <item><c>.github/workflows/ci.yml</c> — aot-publish / aot-packageref 两个作业的探针用例</item>
-/// </list>
-/// 改动判定语义时，必须同步 targets 的 <c>MudEnableJsonContextScaffolder</c> 条件与 ci.yml 探针用例。
-/// </para>
+/// 集中判定 Native AOT 运行期模式。
 /// </summary>
+/// <remarks>
+/// <para>
+/// 优先级为 MudAotRuntimeMode 显式配置、PublishAot、IsAotCompatible。该三态语义在 MSBuild targets 中
+/// 有同构复刻，改动判定时必须同步 targets 的条件与 CI 的 AOT 探针作业。
+/// </para>
+/// </remarks>
 internal static class AotModeResolver
 {
     private const string BuildPropertyMudAotRuntimeMode = "build_property.MudAotRuntimeMode";
@@ -54,19 +51,12 @@ internal static class AotModeResolver
     }
 
     /// <summary>
-    /// 是否处于「AOT 分析器已启用但运行期未声明」的模糊态（用于降级提示，不阻断）。
+    /// 判定是否处于仅启用 AOT 分析器的模糊态。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// [F11 修复] 判定为真的条件：<c>IsAotCompatible=true</c>（启用 AOT/裁剪分析器）且运行期未确认为 AOT，
-    /// <b>且</b>用户未显式声明运行期模式。
-    /// </para>
-    /// <para>
-    /// 历史缺陷（本轮核验发现）：原实现仅判 <c>IsAotCompatible &amp;&amp; Resolve()==Jit</c>，
-    /// 而显式 <c>MudAotRuntimeMode=jit</c> 也满足该条件（显式 jit 同样解析为 Jit）——
-    /// 即「用户已显式声明以 JIT 发布」仍会持续收到降级提示，缺少正大光明的关闭方式
-    /// （只能关掉 <c>IsAotCompatible</c> 或抑制诊断）。现把显式 <c>jit</c> 视为用户已承担运行期语义，
-    /// 与 <see cref="Resolve"/> 中「显式 jit 否决 PublishAot」的既有口径对齐。
+    /// 为真的条件：IsAotCompatible 为真、运行期未确认为 AOT，且未显式声明 MudAotRuntimeMode=jit。
+    /// 显式 jit 表示用户已承担运行期语义，不再给出降级提示。
     /// </para>
     /// </remarks>
     public static bool IsAotAnalyzerOnly(AnalyzerConfigOptions? globalOptions)

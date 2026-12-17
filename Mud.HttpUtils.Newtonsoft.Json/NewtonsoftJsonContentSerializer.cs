@@ -11,20 +11,12 @@ using System.Reflection;
 namespace Mud.HttpUtils.Newtonsoft.Json;
 
 /// <summary>
-/// 基于 <see cref="JsonSerializer"/> 的 <see cref="IHttpContentSerializer"/> 实现。
-/// 同时实现 <see cref="ISynchronousContentSerializer"/>（Newtonsoft.Json 本身是同步序列化）。
+/// 用 Newtonsoft.Json 序列化 HTTP 内容。
 /// </summary>
+/// <param name="settings">序列化设置；为 <c>null</c> 时使用默认设置。</param>
 /// <remarks>
-/// <para>
-/// <b>Native AOT 注意</b>：Newtonsoft.Json 使用反射，在 AOT 下不安全。
-/// AOT 场景应使用 <c>SystemTextJsonContentSerializer</c>（含 <c>JsonSerializerContext</c>）。
-/// 本实现标注 <c>[RequiresUnreferencedCode]</c> 声明为非 AOT 路径。
-/// </para>
+/// 同时实现同步序列化接口；依赖反射，非 AOT 安全 —— AOT 场景应改用 System.Text.Json 实现。
 /// </remarks>
-/// <remarks>
-/// 初始化 <see cref="NewtonsoftJsonContentSerializer"/> 实例。
-/// </remarks>
-/// <param name="settings">JSON 序列化设置。为 null 时使用默认设置。</param>
 public class NewtonsoftJsonContentSerializer(JsonSerializerSettings? settings = null) : IHttpContentSerializer, ISynchronousContentSerializer
 {
     private readonly JsonSerializerSettings _settings = settings ?? new JsonSerializerSettings();

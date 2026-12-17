@@ -8,17 +8,13 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 生成产物中 TFM 能力符号守卫的集中发射文本（· GEN-07）。
+/// 生成产物中 TFM 能力守卫文本的集中定义。
 /// </summary>
 /// <remarks>
 /// <para>
-/// GEN-07（I-18）：<c>NETSTANDARD2_0</c> 只在「目标框架为 netstandard2.0」的项目里定义；
-/// net4x 项目定义 <c>NETFRAMEWORK</c>/<c>NET472</c>，经 netstandard2.0 资产消费本库时会落入
-/// <c>#else</c> 分支引用 .NET 5+ 才有的 API 而编译失败。故生成产物统一改用**能力符号**
-/// <c>NET5_0_OR_GREATER</c>（.NET 5+ / .NET Core 3.0+ 均定义该宏，net4x 不定义，
-/// 恰好区分「能否用 <c>HttpMethod.PATCH</c> / <c>Options.TryAdd</c>」的运行时能力边界）。
+/// 生成产物统一使用能力符号 NET5_0_OR_GREATER 而非 NETSTANDARD2_0：net4x 项目经 netstandard2.0 资产
+/// 消费本库时不会定义该符号，可正确落入回退分支，避免引用 .NET 5+ 才有的 API 而编译失败。
 /// </para>
-/// <para>集中常量避免 5 处字面量再次分叉，见文档 §7.3 表格。</para>
 /// </remarks>
 internal static class GeneratedCodeGuards
 {

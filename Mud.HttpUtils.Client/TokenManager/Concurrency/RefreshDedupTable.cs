@@ -10,39 +10,12 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 401 恢复的刷新去重表：同一去重键在窗口内共享同一次刷新结果（single-flight），并对条目数设置硬上限。
+/// 401 恢复的刷新去重表：同一去重键共享同一次刷新结果，并对条目数设硬上限。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>MT-05</b>：以「条目即任务」（<see cref="Lazy{T}"/> + <c>ExecutionAndPublication</c>）替代原先的
-/// <see cref="TaskCompletionSource{T}"/>。原实现中赢者线程在失败路径调用
-/// <c>tcs.SetException(ex)</c> 后自行 <c>throw</c>；若无任何等待者 await 该 <c>tcs.Task</c>，
-/// 其异常将永不成为已观察异常，触发 <see cref="TaskScheduler.UnobservedTaskException"/>
-/// （在开启 <c>ThrowUnobservedTaskExceptions</c> 的宿主可导致进程崩溃）。
-/// 改为「任务即条目」后，赢者与等待者 await 同一个 <see cref="Task"/>，异常天然被观察。
-/// </para>
-/// <para>
-/// <b>MT-06</b>：原实现的成功条目仅在「同键再次命中且已过期」时惰性移除，高基数键（用户级键含 userId）
-/// 下构成无界增长。本表在每次新增条目后执行有界收缩：先清过期，仍超限则按最久未到期者淘汰。
-/// </para>
-/// <para>
-/// <b>I3</b>：所有跨调用方共享的异步结果必须可取消、有硬墙钟、且不因超时/取消而毒化其他等待者：
-/// <list type="bullet">
-/// <item><description>等待提供 <see cref="CancellationToken"/>：调用方取消时本等待者抛出
-/// <see cref="OperationCanceledException"/>，<b>不再</b>忽略取消继续等待。</description></item>
-/// <item><description>等待提供 <c>hardTimeout</c> 硬预算：超时抛出 <see cref="TimeoutException"/>；
-/// 条目为在途时标记<b>废弃</b>（<see cref="Entry.Abandon"/>）并自清，为已完成时直接出表，
-/// 保证"后续 401 可重新刷新"。</description></item>
-/// <item><description>共享刷新自身由<b>独立</b>的 <see cref="CancellationTokenSource"/>（仅受硬预算约束）
-/// 驱动 —— 刻意不链接任何单个调用方的 CT：单方取消<b>不得</b>中止共享刷新（取消隔离语义保持，
-/// 对照 <c>TokenRecoveryConcurrencyTests.Recovery_WaiterCancellation_ShouldNotCancelSharedRefresh</c>）。</description></item>
-/// <item><description>刷新任务完成时统一观察异常并释放 CTS，杜绝未观察任务异常（回归 。</description></item>
-/// </list>
-/// </para>
-/// <para>
-/// 线程安全：<see cref="ConcurrentDictionary{TKey, TValue}"/> + <see cref="Lazy{T}"/> 保证同一键
-/// 的刷新工厂最多执行一次；失败与空结果条目立即移除，不占用去重窗口。
-/// </para>
+/// 条目即任务，赢者与等待者 await 同一任务，异常总被观察；等待支持取消令牌与硬超时，超时或取消只影响本等待者并放弃共享条目。
+/// 共享刷新使用独立取消源、不受单个调用方取消影响；每次新增条目后有界收缩（先清过期，仍超限则淘汰最久未到期者）。
+/// 线程安全：同一键的刷新工厂最多执行一次，失败与空结果条目立即移除。
 /// </remarks>
 internal sealed class RefreshDedupTable
 {
@@ -61,7 +34,7 @@ internal sealed class RefreshDedupTable
     }
 
     /// <summary>
-    /// G1：以**可替换时钟**初始化（确定性时间测试用）。
+    /// 以可替换时钟初始化（确定性时间测试用）。
     /// </summary>
     /// <param name="maxEntriesProvider">条目上限委托（支持配置热更新）。</param>
     /// <param name="clock">时钟实现；传 <see cref="SystemClock.Instance"/> 即等价默认行为。</param>
@@ -72,8 +45,7 @@ internal sealed class RefreshDedupTable
     }
 
     /// <summary>
-    /// R-P3-02②：以委托形式提供条目上限，使 <c>TokenRecoveryOptions.MaxDedupEntries</c> 的
-    /// <b>配置热更新</b>在去重表上即时生效（原实现把上限在构造时固化为只读字段）。
+    /// 以委托形式提供条目上限，使配置热更新即时生效。
     /// </summary>
     /// <param name="maxEntriesProvider">返回当前生效上限的委托（每次收缩时读取）。小于等于 0 视为 <c>1</c>。</param>
     /// <exception cref="ArgumentNullException"><paramref name="maxEntriesProvider"/> 为 null。</exception>
@@ -82,10 +54,10 @@ internal sealed class RefreshDedupTable
     {
     }
 
-    /// <summary>G1：时钟接缝（默认真实系统时钟）。</summary>
+    /// <summary>时钟接缝（默认真实系统时钟）。</summary>
     private readonly ISystemClock _clock;
 
-    /// <summary>R-P3-02②：当前生效的条目上限（读热值，恒 ≥ 1）。</summary>
+    /// <summary>当前生效的条目上限（每次读取，恒不小于 1）。</summary>
     private int MaxEntries
     {
         get
@@ -174,13 +146,13 @@ internal sealed class RefreshDedupTable
             var cts = new CancellationTokenSource();
             try
             {
-                // I3 硬墙钟：到期即取消共享刷新自身，防止"等待者全部离开后刷新任务永久挂起"。
+                // 到期即取消共享刷新自身，防止等待者全部离开后刷新任务永久挂起。
                 if (_hardTimeout > TimeSpan.Zero && _hardTimeout != Timeout.InfiniteTimeSpan)
                     cts.CancelAfter(_hardTimeout);
 
                 var task = factory(cts.Token);
 
-                // 任务结束即释放 CTS，并显式观察异常（防止等待者全部超时离开时的未观察任务异常 —— 回归 。
+                // 任务结束即释放 CTS 并显式观察异常，避免等待者全部超时离开后的未观察任务异常。
                 _ = task.ContinueWith(
                 static (t, state) =>
                 {
@@ -208,8 +180,8 @@ internal sealed class RefreshDedupTable
     /// </summary>
     /// <param name="key">去重键（含管理器键与作用域 / 用户维度）。</param>
     /// <param name="factory">
-    /// 刷新工厂（由本表保证最多执行一次）。入参为<b>共享刷新</b>的取消令牌，
-    /// 仅受 <paramref name="hardTimeout"/> 约束，<b>不</b>链接任何单个调用方的 CT（取消隔离）。
+    /// 刷新工厂（由本表保证最多执行一次）。入参为共享刷新的取消令牌，
+    /// 仅受 <paramref name="hardTimeout"/> 约束，不链接任何单个调用方的 CT（取消隔离）。
     /// </param>
     /// <param name="dedupWindowSeconds">结果复用窗口（秒）。小于等于 0 表示不复用。</param>
     /// <param name="hardTimeout">
@@ -217,9 +189,9 @@ internal sealed class RefreshDedupTable
     /// </param>
     /// <param name="cancellationToken">调用方取消令牌。取消时本等待者抛 <see cref="OperationCanceledException"/>。</param>
     /// <param name="forceRefresh">
-    /// 为 <c>true</c> 时忽略窗口内<b>已完成</b>的结果，改发起一次新的刷新（用于 401 恢复的第 2..N 轮：
+    /// 为 <c>true</c> 时忽略窗口内已完成的结果，改发起一次新的刷新（用于 401 恢复的第 2..N 轮：
     /// 首轮刷新所得的令牌已被服务端拒绝，窗口内复用同一结果只会空转）。
-    /// <b>在途</b>刷新（<see cref="Entry.IsCompleted"/> 为 <c>false</c>）仍复用，单飞语义不受影响。
+    /// 在途刷新（<see cref="Entry.IsCompleted"/> 为 <c>false</c>）仍复用，单飞语义不受影响。
     /// </param>
     /// <returns>刷新得到的令牌；为 null/空表示刷新未取得可用令牌。</returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> 被取消。</exception>
@@ -290,7 +262,7 @@ internal sealed class RefreshDedupTable
 
     /// <summary>
     /// 带硬预算的等待。超时/取消时本等待者离开，并区分两种情形避免毒化其他等待者：
-    /// 任务已结束 → 条目无用直接出表；仍在途 → 标记废弃，待<b>最后一个</b>等待者离开时出表
+    /// 任务已结束 → 条目无用直接出表；仍在途 → 标记废弃，待最后一个等待者离开时出表
     /// （保证"后续 401 可重新刷新"，且不破坏仍在等待的其它调用方的单飞复用）。
     /// </summary>
     private async Task<string?> AwaitWithBudgetAsync(
@@ -315,8 +287,7 @@ internal sealed class RefreshDedupTable
 
             if (completed == task)
             {
-                // 任务先完成。若它因**硬预算**被取消（而非调用方取消）结束，则归一为超时语义，避免
-                // "同一预算下时快时慢地抛出 OCE / TimeoutException" 的抖动；其它情形按原样传播。
+                // 任务因硬预算被取消时归一为超时语义，避免同一预算下时而 OCE 时而 TimeoutException；其它情形原样传播。
                 // 注：刻意不用 Task.IsCompletedSuccessfully —— 该 API 在 netstandard2.0 不可用。
                 if (task.Status == TaskStatus.RanToCompletion
                 || cancellationToken.IsCancellationRequested
@@ -346,7 +317,7 @@ internal sealed class RefreshDedupTable
         {
             if (entry.RemoveWaiter() == 0 && entry.IsAbandoned)
             {
-                // 无人再等待且条目已废弃 → 立即出表，使后续 401 能重新发起刷新（不变式 I3）。
+                // 无人再等待且条目已废弃时立即出表，使后续 401 能重新发起刷新。
                 TryRemoveIfSame(key, entry);
             }
         }
@@ -367,12 +338,11 @@ internal sealed class RefreshDedupTable
     }
 
     /// <summary>
-    /// 有界收缩：先清除<b>已废弃</b>与已过期条目，仍超过当前上限时按枚举顺序淘汰多余条目。
+    /// 有界收缩：先清除已废弃与已过期条目，仍超过当前上限时按枚举顺序淘汰多余条目。
     /// </summary>
     /// <remarks>
-    /// 只在新增条目后调用，属于 O(n) 的偶发操作，不进入热路径。
-    /// 淘汰在途条目不会造成问题：其 <see cref="Task"/> 仍被发起方 await，结果照常返回。
-    /// <para>R-P3-02②：上限经 <c>_maxEntriesProvider</c> 每次读取（支持配置热更新）。</para>
+    /// 只在新增条目后调用，属 O(n) 的偶发操作，不进入热路径；淘汰在途条目不会造成问题，其结果仍被发起方 await。
+    /// 上限每次收缩时读取，支持配置热更新。
     /// </remarks>
     private void TrimIfNeeded()
     {

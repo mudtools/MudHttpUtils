@@ -8,34 +8,20 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// F-4：以<b>外部标识</b>（external id）反查应用标识（appKey）的查询契约。
+/// 以外部标识反查应用标识。
 /// </summary>
 /// <remarks>
-/// <para><b>典型场景</b>：第三方回调（如企业微信 SuiteId、开放平台 suite_ticket 推送）只携带外部标识，
-/// 宿主需要先映射到 appKey，再走 <c>GetApp(appKey)</c> / <c>UseAppScope(appKey)</c> 的既有路径。</para>
-/// <para><b>语义约定</b>：
-/// <list type="bullet">
-/// <item>键（外部标识名）与值（外部标识值）均<b>序数、区分大小写</b>（与 appKey 语义一致）。</item>
-/// <item>未命中 / 映射歧义 / 输入非法一律<b>fail-closed</b>：返回 <c>false</c> 且 <c>appKey</c> 为
-/// <c>null</c>，<b>绝不猜测</b>（防止外部不可信输入被误路由到错误应用）。</item>
-/// <item>本契约只做"标识 → appKey"映射，<b>不做</b>任何上下文物化副作用，也<b>不做</b>授权判定 ——
-/// 解析出的 appKey 在切换前仍须经 <see cref="IAppAccessAuthorizer"/>（如
-/// <see cref="AppKeyAllowListAuthorizer"/>）等授权链路。</item>
-/// <item><c>externalIds</c> 中的空值项被忽略；<b>全部</b>提供的键都解析成功且指向<b>同一个</b>
-/// appKey 时才返回 <c>true</c>（多键互证）。</item>
-/// </list></para>
-/// <para><b>实现</b>：<see cref="DefaultAppManager{TAppContext}"/> 自动建立反查索引
-/// （上下文实现 <see cref="IAppExternalIds"/> 时），宿主也可自实现本接口（如从配置/数据库解析）
-/// 并按需替换。</para>
+/// 用于外部回调只携带第三方标识、宿主需先取得 appKey 再走应用解析或作用域切换的场景。
+/// 未命中、映射歧义与非法输入一律返回 <c>false</c>；本契约不做上下文物化与授权判定，切换前仍须经授权链路。
+/// 键值按序数比较（区分大小写），空值项被忽略；多键互证指向同一 appKey 时才返回 <c>true</c>。
 /// </remarks>
 public interface IAppLookupProvider
 {
     /// <summary>
     /// 以一组外部标识反查应用标识。
     /// </summary>
-    /// <param name="externalIds">外部标识集合（如 <c>{"SuiteId": "ww123..."}</c>）；
-    /// <c>null</c>、空集合或全空值项视为非法输入（fail-closed）。</param>
-    /// <param name="appKey">当此方法返回 <c>true</c> 时，包含解析出的应用标识；否则为 <c>null</c>。</param>
-    /// <returns>解析成功返回 <c>true</c>；未命中、映射歧义、输入非法或映射目标已失效时返回 <c>false</c>（fail-closed）。</returns>
+    /// <param name="externalIds">外部标识集合；<c>null</c>、空集合或全部为空值视为非法输入。</param>
+    /// <param name="appKey">成功时为解析出的应用标识，否则为 <c>null</c>。</param>
+    /// <returns>解析成功返回 <c>true</c>；未命中、映射歧义、输入非法或映射目标已失效返回 <c>false</c>。</returns>
     bool TryResolveAppKey(IReadOnlyDictionary<string, string> externalIds, out string? appKey);
 }

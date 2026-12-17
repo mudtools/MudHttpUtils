@@ -9,17 +9,10 @@ using Microsoft.Extensions.Options;
 
 namespace Mud.HttpUtils;
 
-/// <summary>
-/// 多应用管理接线健康检查。
-/// </summary>
+/// <summary>检查多应用管理的接线是否完整。</summary>
 /// <remarks>
-/// 判定项：
-/// <list type="bullet">
-/// <item><description><c>IAppContextHolder</c> 是否注册（缺失 → Degraded，per-app 弹性隔离不可用）</description></item>
-/// <item><description><c>IAppResiliencePolicyResolver</c> 是否注册（缺失 → Healthy，但 Data 中标注 isolation disabled）</description></item>
-/// <item><description><c>IAppManager&lt;IMudAppContext&gt;</c> 是否注册且已注册应用数 &gt; 0（缺失 → Degraded）</description></item>
-/// <item><description><c>IAppAccessAuthorizer</c> 是否注册（缺失 → Degraded，多租户场景存在越权风险）</description></item>
-/// </list>
+/// 缺少应用上下文持有器、应用注册表为空或缺少切换授权器时判为 Degraded；
+/// 缺少按应用弹性解析器仍判 Healthy，但会在诊断数据中标注隔离未启用。
 /// </remarks>
 internal sealed class AppManagementHealthCheck : IHealthCheck
 {

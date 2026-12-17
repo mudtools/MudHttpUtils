@@ -13,8 +13,8 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 与 <see cref="IHttpClientResolver"/> 的职责分界：后者按名字解析<b>注册期已注册</b>的命名客户端；
-/// 本接口面向<b>多应用动态场景</b>——appKey 在编译期未知，需要"按约定命名创建 + 按 appKey 缓存 + 应用配置热
+/// 与 <see cref="IHttpClientResolver"/> 的职责分界：后者按名字解析注册期已注册的命名客户端；
+/// 本接口面向多应用动态场景——appKey 在编译期未知，需要"按约定命名创建 + 按 appKey 缓存 + 应用配置热
 /// 更新时失效"三态，name-based 缓存解析器无法表达。
 /// </para>
 /// <para>

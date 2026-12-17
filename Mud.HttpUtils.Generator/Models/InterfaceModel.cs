@@ -11,39 +11,16 @@ using Mud.HttpUtils.Helpers;
 namespace Mud.HttpUtils.Models;
 
 /// <summary>
-/// 接口生成模型，作为增量管道中 transform 阶段的输出。
+/// 增量管道 transform 阶段输出的接口模型。
 /// </summary>
 /// <remarks>
-/// 该结构体将 <see cref="InterfaceDeclarationSyntax"/> 与其对应的
-/// <see cref="GeneratorAttributeSyntaxContext"/>（包含 SemanticModel、Compilation、Attributes）
-/// 打包为一个可比较的单元，并预解析 <see cref="INamedTypeSymbol"/> 避免下游重复调用
-/// <c>SemanticModel.GetDeclaredSymbol</c>。
 /// <para>
-/// 增量缓存策略：<see cref="Fingerprint"/> 由接口声明的完整源文本（<see cref="SyntaxNode.ToString"/>）、
-/// 接口继承层次（<see cref="BaseListSyntax"/> 中声明的基接口列表）、
-/// 加上 <c>[HttpClientApi]</c> 特性中影响生成代码的关键命名参数值（HttpClient、TokenManage、
-/// InheritedFrom、IsAbstract 等）组成，用于 <see cref="IEquatable{T}"/> 比较。
-/// 当接口源文本、继承关系或关键特性配置未变化时，模型视为相同，<c>RegisterSourceOutput</c> 不会被触发，
-/// 从而避免无关文件编辑导致的重复生成。
+/// 打包声明语法、语义上下文与已解析符号，避免下游重复解析；<see cref="Fingerprint"/> 由接口源文本、
+/// 继承的基接口列表与关键特性取值组成，用于相等性比较与增量缓存。
 /// </para>
 /// <para>
-/// 纳入继承层次的目的：当基接口添加或移除方法时，派生接口的生成代码需要同步更新。
-/// 仅靠源文本指纹无法感知基接口变更（基接口声明在不同文件中），
-/// 将继承的基接口类型名称纳入指纹后，此类语义变化会触发重新生成。
-/// 注意：由于 <see cref="BaseListSyntax"/> 是语法层面的信息（接口声明中 <c>: IBase</c> 部分），
-/// 当用户修改基接口列表时指纹会变化；但当基接口内部添加方法（不修改派生接口声明）时，
-/// 指纹不会变化——这是已接受的权衡。
-/// </para>
-/// <para>
-/// 纳入关键特性值的目的：当用户重命名被引用的类型（如 TokenManager 指向的类型）但未修改接口声明体时，
-/// 仅靠源文本指纹无法感知此变化。将关键特性值纳入指纹后，此类语义变化会触发重新生成，
-/// 确保 <see cref="Context"/> 中的 <see cref="SemanticModel"/> 来自最新编译。
-/// </para>
-/// <para>
-/// 已接受的权衡：<see cref="Context"/> 中的 <see cref="SemanticModel"/> 和 <see cref="Compilation"/>
-/// 在指纹未变化时可能来自上一次编译。若依赖的其他文件发生语义变化（如类型实现接口变更），
-/// 生成器不会重新执行。这对于本生成器是可接受的——生成的代码仅引用类型名称，
-/// 不依赖类型内部结构。
+/// 已知约束：基接口仅在自身声明变更时影响指纹，基接口内部新增方法、或所引用类型的实现变更不会触发重新生成，
+/// 生成的代码只依赖类型名称，不依赖其内部结构。
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{Syntax.Identifier.Text} (Fingerprint={Fingerprint?.Length} chars)")]

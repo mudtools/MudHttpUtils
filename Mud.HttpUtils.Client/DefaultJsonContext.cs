@@ -24,8 +24,8 @@ namespace Mud.HttpUtils;
 /// <see cref="JsonTypeInfoResolver.Combine(IJsonTypeInfoResolver?[])"/> 合并。
 /// </para>
 /// <para>
-/// <b>JIT 运行时</b>：额外 Combine 一个 <see cref="DefaultJsonTypeInfoResolver"/> 作反射兜底，兼容未声明类型。<br/>
-/// <b>AOT 运行时</b>：仅使用源生成 resolver，杜绝静默回退反射。
+/// JIT 运行时：额外 Combine 一个 <see cref="DefaultJsonTypeInfoResolver"/> 作反射兜底，兼容未声明类型。<br/>
+/// AOT 运行时：仅使用源生成 resolver，杜绝静默回退反射。
 /// </para>
 /// </remarks>
 [JsonSourceGenerationOptions(

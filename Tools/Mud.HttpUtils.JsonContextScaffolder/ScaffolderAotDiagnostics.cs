@@ -10,26 +10,11 @@ using Microsoft.CodeAnalysis;
 namespace Mud.HttpUtils.JsonContextScaffolder;
 
 /// <summary>
-/// Scaffolder 侧 AOT 诊断描述符集中定义。
+/// 集中定义脚手架使用的 AOT 诊断描述符。
 /// </summary>
 /// <remarks>
-/// GEN-15（§8.3，方案 A 迁移）：AOT001/AOT002/AOT003 描述符从生成器
-/// <c>Mud.HttpUtils.Generator/Diagnostics/Diagnostics.cs</c> 迁移至此。
-/// <para>
-/// 说明：
-/// </para>
-/// <list type="bullet">
-///   <item>
-///     本程序集（<c>Mud.HttpUtils.JsonContextScaffolder</c>）是 pre-build 工具，
-///     <b>不参与 analyzers 分发</b>，不会把这三个描述符当作源生成器/分析器诊断发布，
-///     因此不会触发仓库的 RS 发布跟踪（<c>AnalyzerReleases.Unshipped.md</c>）。
-///   </item>
-///   <item>
-///     Scaffolder 实际报告经 <see cref="ScaffolderDiagnostic"/>（字符串 ID），
-///     但 ID / 严重级别的<b>唯一事实源</b>收敛于此三处 <see cref="DiagnosticDescriptor"/>，
-///     避免「生成器与脚手架各自维护一份、互相漂移」的历史问题（与 GEN-16 的段位隔离原则一致）。
-///   </item>
-/// </list>
+/// 本程序集是构建期工具，不参与分析器分发，故这些描述符不作为发布诊断追踪；
+/// 描述符编号与严重级别以本类为唯一事实源，报告经 <see cref="ScaffolderDiagnostic"/> 输出。
 /// </remarks>
 internal static class ScaffolderAotDiagnostics
 {

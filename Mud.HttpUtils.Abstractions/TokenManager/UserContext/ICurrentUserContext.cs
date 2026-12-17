@@ -11,9 +11,7 @@ namespace Mud.HttpUtils;
 /// 当前用户上下文接口，提供当前登录用户的信息。
 /// </summary>
 /// <remarks>
-/// 此接口用于在生成的 API 实现类中获取当前用户 ID，
-/// 替代原有的 CurrentUserId 公共属性，解决并发场景下的线程安全问题。
-/// 实现类应确保线程安全，推荐使用 AsyncLocal 或 HttpContext 等机制。
+/// 供生成的 API 实现类读取当前用户标识；实现须保证线程安全，并在异步上下文中正确传播（如 AsyncLocal）。
 /// </remarks>
 public interface ICurrentUserContext
 {

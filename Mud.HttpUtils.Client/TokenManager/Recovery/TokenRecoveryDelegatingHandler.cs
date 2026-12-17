@@ -13,44 +13,15 @@ using Microsoft.Extensions.Options;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌恢复委托处理器，在收到 401 Unauthorized 响应时自动刷新令牌并重试请求。
+/// 收到 401 时刷新令牌并重试请求的委托处理器。
 /// </summary>
 /// <remarks>
-/// <para>此处理器应添加到 HttpClient 的消息处理管道中，位于所有其他 DelegatingHandler 之后（最靠近网络层）。</para>
-/// <para>
-/// <b>不得</b>把本处理器挂载到 OAuth2 令牌端点所使用的
-/// <see cref="System.Net.Http.HttpClient"/> 上。否则令牌端点的 401 会重新进入令牌恢复、
-/// 命中同一去重键的"在途刷新"条目并 <c>await</c> 自身 ⇒ <b>永久死锁</b>。
-/// 库已通过 <see cref="TokenRefreshAmbient"/>（刷新调用栈环境标记）在执行器入口建立熔断，
-/// 使该误配退化为"刷新期间的请求不再获得 401 恢复"，但正确做法仍是不要把本处理器接到令牌端点客户端上。
-/// </para>
-/// <para>
-/// 此类是 <see cref="TokenRecoveryExecutor"/> 的薄包装器，保留以支持通过
-/// <c>AddHttpMessageHandler</c> 注册的向后兼容场景。
-/// 新的代码应优先使用 <see cref="TokenRecoveryEnhancedClient"/>。
-/// </para>
-/// <para>工作流程：</para>
-/// <list type="number">
-/// <item>保存请求体内容（在发送前读取，避免流被消耗后无法重试）</item>
-/// <item>发送请求到内部处理器</item>
-/// <item>如果收到 401 响应：使缓存令牌失效 → 强制刷新令牌 → 构建新请求并应用令牌 → 重试</item>
-/// <item>根据 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 配置重复步骤 3，直到成功或达到最大重试次数</item>
-/// </list>
-/// <para>令牌注入模式感知：</para>
-/// <list type="bullet">
-/// <item>生成代码通过 <see cref="TokenRecoveryContext"/> 在请求属性中传递注入模式信息</item>
-/// <item>恢复处理器根据注入模式将新令牌应用到正确的位置（Header/Cookie/Query）</item>
-/// <item>若无 <see cref="TokenRecoveryContext"/>，回退到默认的 Authorization Header 行为</item>
-/// </list>
-/// <para>用户级令牌支持：</para>
-/// <list type="bullet">
-/// <item>当提供 <see cref="IUserTokenManager"/> 时，恢复流程使用用户级令牌管理器</item>
-/// <item>用户 ID 从 <see cref="TokenRecoveryContext.UserId"/> 或 <see cref="ICurrentUserContext"/> 获取</item>
-/// </list>
+/// 应挂在消息处理管道内层；不得挂到 OAuth2 令牌端点所用的 <see cref="System.Net.Http.HttpClient"/> 上，否则令牌端点的 401 会在刷新调用栈内等待自身而永久挂起。
+/// 按 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 重试，令牌注入位置（Header/Cookie/Query）取自 <see cref="TokenRecoveryContext"/>，缺失时回退 Authorization 头。
+/// 提供 <see cref="IUserTokenManager"/> 时走用户级恢复，用户标识取自上下文或 <see cref="ICurrentUserContext"/>。
 /// </remarks>
 /// <example>
 /// <code>
-/// // 在注册 HttpClient 时添加令牌恢复处理器
 /// services.AddHttpClient("MyApi")
 /// .AddHttpMessageHandler&lt;TokenRecoveryDelegatingHandler&gt;();
 /// </code>
@@ -67,11 +38,9 @@ public class TokenRecoveryDelegatingHandler : DelegatingHandler
     /// <param name="logger">日志记录器（可选）。</param>
     /// <param name="appContextHolder">应用上下文持有器（可选），用于恢复链路的租户绑定守卫。</param>
     /// <remarks>
-    /// internal —— 与 <see cref="TokenRecoveryDelegatingHandler(ITokenManager, IOptionsMonitor{TokenRecoveryOptions}, ILogger{TokenRecoveryDelegatingHandler}?, IAppContextHolder?)"/>
-    /// 元数相同且均可被容器满足，容器默认构造选择会抛 <c>"The following constructors are ambiguous"</c>。
-    /// 注意 <c>ActivatorUtilitiesConstructorAttribute</c> 对容器无效，故必须收敛公共构造。
-    /// 这与文档推荐的 <c>AddHttpMessageHandler&lt;TokenRecoveryDelegatingHandler&gt;()</c> 用法直接相关：
-    /// 该扩展经 <c>b.Services.GetRequiredService&lt;THandler&gt;()</c> 解析处理器（容器路径，非 ActivatorUtilities）。
+    /// internal：与带 <see cref="IOptionsMonitor{T}"/> 的重载元数相同，同时公开会使容器解析抛「构造不明确」异常
+    /// （<c>ActivatorUtilitiesConstructorAttribute</c> 对容器默认构造选择无效）。
+    /// 处理器经容器解析该类型注册，故只保留唯一公共构造。
     /// </remarks>
     internal TokenRecoveryDelegatingHandler(
     ITokenManager tokenManager,
@@ -92,10 +61,9 @@ public class TokenRecoveryDelegatingHandler : DelegatingHandler
     /// <param name="currentUserContext">当前用户上下文，用于获取用户 ID（可选）。</param>
     /// <param name="options">令牌恢复配置选项（可选）。</param>
     /// <param name="logger">日志记录器（可选）。</param>
-    /// 令牌管理器注册表（可选），按 TokenManagerKey 路由恢复链路。</param>
+    /// <param name="managerRegistry">令牌管理器注册表（可选），按键路由恢复链路。</param>
     /// <param name="appContextHolder">应用上下文持有器（可选），用于恢复链路的租户绑定守卫。</param>
-    /// <remarks>internal，理由见 <see cref="TokenRecoveryDelegatingHandler(ITokenManager, TokenRecoveryOptions?, ILogger{TokenRecoveryDelegatingHandler}?, IAppContextHolder?)"/>；
-    /// 外部请改用带 <see cref="IOptionsMonitor{T}"/> 的重载（支持热更新）。</remarks>
+    /// <remarks>internal，理由见唯一公共构造的说明；外部请使用带 <see cref="IOptionsMonitor{T}"/> 的重载（支持热更新）。</remarks>
     internal TokenRecoveryDelegatingHandler(
     ITokenManager tokenManager,
     IUserTokenManager? userTokenManager,
@@ -129,16 +97,17 @@ public class TokenRecoveryDelegatingHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// 初始化令牌恢复委托处理器（支持用户级令牌恢复 + 配置热更新）。
-    /// DI 激活唯一构造入口——<see cref="ActivatorUtilitiesConstructorAttribute"/> 标注确保
-    /// <c>ActivatorUtilities</c> 确定性地选择此 ctor（最完整且全部可选依赖带默认值）。
+    /// 初始化令牌恢复委托处理器（用户级恢复 + 配置热更新）。
     /// </summary>
+    /// <remarks>
+    /// 唯一公共构造，<c>ActivatorUtilitiesConstructorAttribute</c> 标注确保容器与 ActivatorUtilities 一致选择此入口。
+    /// </remarks>
     /// <param name="tokenManager">令牌管理器，用于刷新和失效令牌。</param>
     /// <param name="userTokenManager">用户令牌管理器，用于用户级令牌恢复（可选）。</param>
     /// <param name="currentUserContext">当前用户上下文，用于获取用户 ID（可选）。</param>
     /// <param name="optionsMonitor">令牌恢复配置选项监视器，支持热更新。</param>
     /// <param name="logger">日志记录器（可选）。</param>
-    /// 令牌管理器注册表（可选），按 TokenManagerKey 路由恢复链路。</param>
+    /// <param name="managerRegistry">令牌管理器注册表（可选），按键路由恢复链路。</param>
     /// <param name="appContextHolder">应用上下文持有器（可选），用于恢复链路的租户绑定守卫。</param>
     [ActivatorUtilitiesConstructor]
     public TokenRecoveryDelegatingHandler(

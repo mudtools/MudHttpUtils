@@ -8,22 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 应用管理器"可用性"判定的<b>单一事实源</b>（<b>AM2-06 / AM2-16</b>）。
+/// 统一判定应用管理器的可用性。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 启动校验（<c>AppManagementStartupValidator</c>）与健康检查（<c>AppManagementHealthCheck</c>）
-/// 此前各自写了一份"有没有应用"的判定，且都只看 <see cref="IAppManager{TAppContext}.GetAllApps"/>
-/// （<b>物化项</b>）—— 各自口径漂移的风险与重复实现同时存在。此处收敛为一处。
-/// </para>
-/// <para>
-/// <b>为什么不能判定"仅懒加载声明算可用"</b>：<see cref="IAppManager{TAppContext}"/> <b>没有</b>
-/// "枚举懒加载声明"的成员，因此"lazy-only 且无默认键"与"完全空的管理器"在接口层面<b>不可区分</b>。
-/// 二者在行为上也确实等价：默认键为空时首个 <c>GetDefaultApp()</c> 只会回退到已物化项，
-/// 没有就抛异常 ⇒ 请求必然失败。本判定因此把这种情况一律视为"不可用"（fail-closed）。
-/// 懒加载项只有在<b>同时被设为默认应用</b>（<c>RegisterLazy(..., isDefault: true)</c>，此时
-/// <c>DefaultAppKey</c> 非空且 <c>HasApp</c> 为真）时才计为可用。
-/// </para>
+/// 启动校验与健康检查共用本判定：默认键非空时按声明与已物化项认同，否则只认已物化应用（fail-closed）。
+/// 懒加载项须同时设为默认应用才计为可用；无副作用且线程安全。
 /// </remarks>
 internal static class AppManagerProbe
 {

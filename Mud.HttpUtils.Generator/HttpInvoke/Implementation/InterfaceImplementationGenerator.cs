@@ -15,24 +15,29 @@ using Mud.HttpUtils.HttpInvoke.Context;
 namespace Mud.HttpUtils.HttpInvoke.Implementation;
 
 /// <summary>
-/// 接口实现生成器（流程编排器）
+/// 编排接口实现类的代码生成流程。
 /// </summary>
 internal class InterfaceImplementationGenerator
 {
     /// <summary>
-    /// 类型解析缓存：以 Compilation 为主键的 ConditionalWeakTable，Compilation 变化时自动失效；
-    /// 内层以类型名为键缓存解析结果（包括 null），避免对同一 Compilation 重复执行全局命名空间扫描。
+    /// 类型解析缓存，按编译单元生效。
     /// </summary>
-    /// /说明：ConditionalWeakTable 依赖 Compilation 的 GC 回收自动清理。
-    // 在 IDE 场景下 Compilation 可能保持较长时间引用，但这是 Roslyn 源生成器的标准缓存模式。
-    // 如遇内存问题，可考虑改用 IncrementalValueProvider 提供的缓存机制。
+    /// <remarks>
+    /// <para>
+    /// 外层以 <see cref="Compilation"/> 为弱引用主键，编译变化或回收即失效；内层按类型名缓存解析结果（含 null），
+    /// 避免重复扫描全局命名空间。
+    /// </para>
+    /// </remarks>
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, INamedTypeSymbol?>> _typeResolveCache = new();
 
     /// <summary>
-    /// G9-05：源码命名空间名单缓存（块级 + 文件级）——以 Compilation 为主键的 ConditionalWeakTable，
-    /// 键亡即释（与 <see cref="_typeResolveCache"/> 同失效语义）。避免 N 个未命中快速路径的简单类型名
-    /// 各自重复执行全 SyntaxTrees 枚举。
+    /// 源码命名空间名单缓存（块级与文件级）。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 以 <see cref="Compilation"/> 为弱引用主键，键亡即释；避免每个未命中快速路径的类型名重复枚举语法树。
+    /// </para>
+    /// </remarks>
     private static readonly ConditionalWeakTable<Compilation, IReadOnlyList<string>> _sourceNamespacesCache = new();
 
     private readonly Compilation _compilation;
@@ -309,7 +314,7 @@ internal class InterfaceImplementationGenerator
     }
 
     /// <summary>
-    /// 定位 [HttpClientApi] 特性的语法位置（E-4），未找到时返回 null。
+    /// 定位 [HttpClientApi] 特性的语法位置，未找到时返回 null。
     /// </summary>
     private Location? GetHttpClientApiAttributeLocation()
     {
@@ -515,7 +520,7 @@ internal class InterfaceImplementationGenerator
     /// </para>
     /// <para>
     /// 登记条件从宽：多登记只会少补一个占位成员，不会破坏编译；漏登记则会产生重复成员（编译错误）。
-    /// <b>新增「无条件发射」成员时须同步本方法</b>（另见 <see cref="GeneratorContext.ProvidedMemberNames"/>）。
+    /// 新增「无条件发射」成员时须同步本方法（另见 <see cref="GeneratorContext.ProvidedMemberNames"/>）。
     /// </para>
     /// </remarks>
     private static void RegisterInfrastructureMembers(GeneratorContext context)
@@ -985,7 +990,7 @@ internal class InterfaceImplementationGenerator
     // [Cache] 当前已无「被生成器忽略」的属性，故诊断不再需要（ID HTTPCLIENT019 保留为未使用占位）。
 
     /// <summary>
-    /// M2-#12：非幂等 HTTP 方法（POST/PATCH 等未在全局 RetryableHttpMethods 白名单中的方法）
+    /// 非幂等 HTTP 方法（POST/PATCH 等未在全局 RetryableHttpMethods 白名单中的方法）
     /// 声明了 [Retry] 但未显式设置 <c>AllowNonIdempotent = true</c> 时发出 Warning：
     /// 运行时重试将被静默跳过（保留超时与熔断）。
     /// </summary>
@@ -1088,16 +1093,16 @@ internal class InterfaceImplementationGenerator
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>为何必须在生成器侧</b>：Roslyn 从不实例化 Attribute，写在 Attribute <c>setter</c> 中的校验永不执行
+    /// 为何必须在生成器侧：Roslyn 从不实例化 Attribute，写在 Attribute <c>setter</c> 中的校验永不执行
     /// （见 <see cref="Diagnostics.CircuitBreakerAttributeValueOutOfRange"/> 备注）。本方法是这两类特性唯一可行的
-    /// 编译期防线，把「运行期静默降级」前移为「构建失败」（v2 §3.1 不静默原则）。
+    /// 编译期防线，把「运行期静默降级」前移为「构建失败」。
     /// </para>
     /// <para>
-    /// <b>取值口径</b>：一律经 <see cref="AttributeDataHelper.GetIntValuePreferNamed"/>（命名参数优先，不变量 I-9），
+    /// 取值口径：一律经 <see cref="AttributeDataHelper.GetIntValuePreferNamed"/>（命名参数优先），
     /// 与 <c>MethodAnalyzer</c> 的分析口径逐位一致 —— 否则会出现「生成器按 5 校验、生成代码按 200 生效」的口径分裂。
     /// </para>
     /// <para>
-    /// <b>位置</b>：以特性语法节点为诊断位置（IDE 可直接定位到 <c>[CircuitBreaker(...)]</c> 行）。
+    /// 位置：以特性语法节点为诊断位置（IDE 可直接定位到 <c>[CircuitBreaker(...)]</c> 行）。
     /// </para>
     /// </remarks>
     private void ReportResilienceAttributeValueRangeViolations(GeneratorContext context)
@@ -1218,21 +1223,12 @@ internal class InterfaceImplementationGenerator
     }
 
     /// <summary>
-    /// FIX-03: 构建接口的嵌套类型路径后缀（如 "Outer`1+Inner+_"），用于 hintName 唯一化。
-    /// 顶级接口返回空字符串；嵌套接口返回从外到内的类型名（含泛型元数）用 "+" 连接。
+    /// 构建嵌套类型路径后缀，用于 hintName 唯一化。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// [GEN-17][§8.5] 旧实现用 "_" 连接，导致「A{class B_C{IFoo}}」与「A{class B{class C{IFoo}}}」
-    /// 平铺后均得到 "B_C_" 后缀 → hintName 冲突（CS8785/产物覆盖）。
-    /// 改用元数据名风格的分隔符 "+"（在文件路径中合法、且与用户类型名中的 "_" 可区分），消除平铺歧义：
-    ///   B_C 嵌套链 → "B_C+_IFoo"；B→C 两层嵌套 → "B+C+_IFoo"。
-    /// </para>
-    /// <para>
-    /// [P3-8] 包含类型链进一步纳入各自泛型元数（元数据名风格 <c>A`1+B</c>）：仅用名称时，
-    /// <c>class A&lt;T&gt;{class B{interface IFoo}}</c> 与 <c>class A{class B&lt;T&gt;{interface IFoo}}</c>
-    /// 同命名空间共存的跨链场景，两条链的 parts 均为 ["A","B"] ⇒ hintName 同为 A+B_IFoo ⇒ 产物覆盖。
-    /// 纳入元数后二者分别为 "A`1+B_" 与 "A+B`1_"，可区分。
+    /// 顶级接口返回空串；嵌套接口返回从外到内的包含类型名并以加号连接，各级名称带泛型元数，
+    /// 使不同嵌套链与不同泛型位置生成的 hintName 互不冲突。
     /// </para>
     /// </remarks>
     private static string BuildNestingSuffix(INamedTypeSymbol interfaceSymbol)

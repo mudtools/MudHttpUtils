@@ -10,44 +10,12 @@ using StackExchange.Redis;
 namespace Mud.HttpUtils.Redis;
 
 /// <summary>
-/// 官方分布式令牌存储 —— 基于 <see cref="StackExchange.Redis"/> 的 <see cref="ITokenStore"/> 实现。
+/// 基于 Redis 的分布式令牌存储。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>定位（durable，跨实例/跨进程）</b>：注册本实现后，自动桥接（<c>TokenStoreBackedTokenCache&lt;T&gt;</c>）
-/// 会把持久化能力接入令牌管理器管线 —— 多实例共享 Redis 令牌、进程重启令牌不丢。
-/// </para>
-/// <para>
-/// <b>键布局</b>：<c>{KeyPrefix}:{tokenType}:{appKey}:access|refresh</c>（基形与方案 的
-/// <c>mud:httputils:{tokenType}:{appKey}</c> 一致），构建与解析单一事实来源见
-/// <see cref="RedisTokenStoreKeyBuilder"/>。
-/// </para>
-/// <para>
-/// <b>值序列化</b>：经 <see cref="ITokenStoreCodec"/>（默认 <see cref="DefaultTokenStoreCodec"/>）
-/// 编解码 <c>{expiresInSeconds}|{token}</c> —— 与桥接器写穿形态同源，替换 codec 即可换格式。
-/// 令牌为空时 codec 返回 <c>null</c>（墓碑语义）→ 对应键<b>删除</b>，不写空值。
-/// </para>
-/// <para>
-/// <b>v2 信封（可选）</b>：<see cref="RedisTokenStoreOptions.UseVersionedEnvelope"/> 为 <c>true</c> 时
-/// 写入侧改用 <see cref="VersionedTokenStoreCodec"/>（<c>v2:{expiresInSeconds}|{token}</c>，含显式过期态），
-/// 读取侧本就兼容两种形态（<see cref="DefaultTokenStoreCodec"/> 已识别 v2 前缀；本实现换 codec 后亦直读 v1）。
-/// 默认 <c>false</c> = 形态逐位不变。
-/// </para>
-/// <para>
-/// <b>TTL 策略（C1，宁缺勿滥）</b>：访问令牌键 TTL = 写入方给定的 <c>expiresInSeconds</c>（&gt; 0 时），
-/// 无过期信息时回落 <see cref="RedisTokenStoreOptions.DefaultTtl"/>（缺省 <c>null</c> = 不设 TTL）；
-/// 刷新令牌键 TTL = <see cref="RedisTokenStoreOptions.DefaultTtl"/>。
-/// 建议生产环境显式配置 <see cref="RedisTokenStoreOptions.DefaultTtl"/>，防 store 无界滞留令牌。
-/// </para>
-/// <para>
-/// <b>并发刷新去重</b>（方案 验收"两实例共享 Redis 令牌只刷新一次"）：P1 最小版为
-/// <b>进程内去重 + 分布式写原子</b>（Redis 单键 SET 原子）；跨进程 <c>SET NX PX</c> 租约去重
-/// 列为增强项（写入时后写覆盖，代价是偶发重复刷新请求，不产生错误令牌）。
-/// </para>
-/// <para>
-/// <b>非 AOT 交付物</b>：StackExchange.Redis 含反射/动态转换路径，本包已退出 AOT 严格模式
-/// （与 <c>Mud.HttpUtils.Xml</c> 同口径），定位为服务器端可选依赖。
-/// </para>
+/// 注册后经令牌缓存桥接接入令牌管理器管线：多实例共享令牌、进程重启不丢；
+/// 键布局由 <see cref="RedisTokenStoreKeyBuilder"/> 定义，值经 <see cref="ITokenStoreCodec"/> 编解码。
+/// 实例线程安全；依赖 StackExchange.Redis，不适用于 AOT 严格模式。
 /// </remarks>
 public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenStoreCompareExchange
 {
@@ -58,17 +26,11 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
     /// <summary>
     /// 创建 Redis 令牌存储。
     /// </summary>
-    /// <param name="connection">StackExchange.Redis 连接复用器（连接生命周期由调用方/宿主管理）。</param>
-    /// <param name="options">配置；为 <c>null</c> 时取默认（前缀 <c>mud:httputils</c>、共享命名空间、无兜底 TTL）。</param>
-    /// <param name="codec">
-    /// 存储值编解码器；为 <c>null</c> 时按 <see cref="RedisTokenStoreOptions.UseVersionedEnvelope"/> 取
-    /// <see cref="VersionedTokenStoreCodec.Instance"/>（启用 v2 信封）或 <see cref="DefaultTokenStoreCodec.Instance"/>。
-    /// </param>
+    /// <param name="connection">Redis 连接复用器，生命周期由调用方管理。</param>
+    /// <param name="options">配置；为 <c>null</c> 时取默认值。</param>
+    /// <param name="codec">值编解码器；为 <c>null</c> 时按 <see cref="RedisTokenStoreOptions.UseVersionedEnvelope"/> 选择信封形态。</param>
     /// <exception cref="ArgumentNullException"><paramref name="connection"/> 为 null。</exception>
-    /// <exception cref="InvalidOperationException">
-    /// <see cref="RedisTokenStoreOptions.UseVersionedEnvelope"/> 已开启但未确认读取方升级
-    /// （<see cref="RedisTokenStoreOptions.AcknowledgeVersionedEnvelopeReadersUpgraded"/>）。
-    /// </exception>
+    /// <exception cref="InvalidOperationException">启用版本化信封但未确认读取方已升级。</exception>
     public RedisTokenStore(IConnectionMultiplexer connection, RedisTokenStoreOptions? options = null, ITokenStoreCodec? codec = null)
     {
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
@@ -110,7 +72,7 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
         }
 
         var ttl = expiresInSeconds > 0 ? TimeSpan.FromSeconds(expiresInSeconds) : _options.DefaultTtl;
-        // SE.Redis 3.x：显式 6 参形态（TimeSpan? 为 null = 无过期，宁缺勿滥语义与 2.x 延续一致）；
+        // 显式 6 参形态：TimeSpan? 为 null 表示不设过期（宁缺勿滥）。
         // 不用 3 参糖重载（其绑定到 Expiration 原生成员，且「无 TTL」需经 default(Expiration) 表达）。
         await Database.StringSetAsync(key, encoded, ttl, false, When.Always, CommandFlags.None).ConfigureAwait(false);
     }
@@ -186,10 +148,8 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
 
     /// <inheritdoc />
     /// <remarks>
-    /// 仅清理<b>本前缀 + 本 appKey 命名空间</b>下的键（<c>{prefix}:*:{appKey}:*</c>），
-    /// 不触碰其他前缀/其他应用的数据（多应用隔离）。
-    /// 起本方法为 <see cref="PurgeAppAsync"/> 的便捷形态（≡ <c>PurgeAppAsync(本实例 AppKey)</c>），
-    /// SCAN/删除逻辑单一事实源，杜绝双轨漂移。
+    /// 仅清理本前缀与本 appKey 命名空间下的键，不触碰其他应用的数据；
+    /// 等价于按本实例 AppKey 调用 <see cref="PurgeAppAsync"/>。
     /// </remarks>
     public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
@@ -200,7 +160,7 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
     /// <inheritdoc />
     /// <remarks>
     /// 快照语义 —— 经 <c>SCAN</c>（<see cref="IServer.Keys(int, RedisValue, int, long, int, CommandFlags)"/>）
-    /// 枚举<b>指定 appKey</b> 名下的访问令牌键与刷新令牌键（键解析内聚在
+    /// 枚举指定 appKey 名下的访问令牌键与刷新令牌键（键解析内聚在
     /// <see cref="RedisTokenStoreKeyBuilder"/>，tokenType 可含 <c>:</c>）。
     /// <paramref name="appKey"/> 为 null/空白时按 <see cref="RedisTokenStoreOptions.SharedAppKeySegment"/>
     /// 共享命名空间处置。
@@ -226,7 +186,7 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
 
     /// <inheritdoc />
     /// <remarks>
-    /// 按<b>参数给定的 appKey</b> 精确清库（与 <see cref="ClearAsync"/> 绑定实例配置不同，
+    /// 按参数给定的 appKey 精确清库（与 <see cref="ClearAsync"/> 绑定实例配置不同，
     /// 多应用单实例部署时无需为每个 appKey 建独立 store），不误伤其他 appKey 的键；
     /// 单批 <c>DEL</c> 原子删除，键集为空时不发命令。
     /// </remarks>
@@ -254,8 +214,7 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
     // ──────────────────────────────────────────────
 
     /// <summary>
-    /// CAS 原子脚本（默认 codec 家族形态 <c>{seconds}|{token}</c> 可在服务端拆分提取令牌段）：
-    /// GET 原值 → 拆出令牌明文与 expected 比较 → 匹配则按语义 SET（含/不含 PX）或 DEL → 不匹配不写入。
+    /// CAS 原子脚本：取原值、拆出令牌段与期望值比较，匹配则按语义写入或删除，不匹配不写入。
     /// </summary>
     private const string CompareExchangeScript =
         "local raw = redis.call('GET', KEYS[1]) " +
@@ -269,21 +228,15 @@ public sealed class RedisTokenStore : ITokenStore, ITokenStoreAppPurge, ITokenSt
         "return 1";
 
     /// <summary>
-    /// 默认 codec 家族判定：Encode 输出为 <c>{seconds}|{token}</c> 形态（Lua 按首个 <c>|</c> 即可拆出令牌段），CAS 可原子。
-    /// v2 信封 <c>v2:{seconds}|{token}</c> 的前缀段不含 <c>|</c>，首个 <c>|</c> 仍恰为令牌段起点，故同属可原子家族。
+    /// 判断 codec 输出能否按首个分隔符拆出令牌段，从而支持服务端原子 CAS。
     /// </summary>
     private bool IsDefaultFamilyCodec
         => _codec is DefaultTokenStoreCodec or MigrationTokenStoreCodec or VersionedTokenStoreCodec;
 
     /// <inheritdoc />
     /// <remarks>
-    /// <para>
-    /// <b>原子性边界（契约）</b>：默认 codec 家族（<see cref="DefaultTokenStoreCodec"/> /
-    /// <see cref="MigrationTokenStoreCodec"/> / <see cref="VersionedTokenStoreCodec"/>，Encode 输出
-    /// <c>{seconds}|{token}</c> 或 <c>v2:{seconds}|{token}</c>）经 Lua 脚本原子执行；
-    /// 自定义 codec 退化为「读取 → 明文比较 → 写入」<b>非原子</b>路径（服务端脚本无法执行任意 C# codec）。
-    /// </para>
-    /// <para><paramref name="expiresInSeconds"/> ≤ 0 时不设 TTL（C1 宁缺勿滥）。</para>
+    /// 默认 codec 家族经 Lua 脚本原子执行；自定义 codec 退化为读取、比较、写入的非原子路径。
+    /// <paramref name="expiresInSeconds"/> 不大于 0 时不设 TTL。
     /// </remarks>
     public async Task<bool> CompareExchangeAccessTokenAsync(string tokenType, string expectedToken, string? newToken, long expiresInSeconds = 0, CancellationToken cancellationToken = default)
     {

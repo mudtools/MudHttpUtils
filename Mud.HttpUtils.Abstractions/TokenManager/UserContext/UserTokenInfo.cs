@@ -33,13 +33,10 @@ public class UserTokenInfo : CurrentUserInfo
     public long AccessTokenExpireTime { get; set; }
 
     /// <summary>
-    /// MT-07：获取或设置访问令牌的签发时间（Unix 时间戳，毫秒）。默认 0 表示未知。
+    /// 获取或设置访问令牌的签发时间（Unix 时间戳，毫秒），0 表示未知。
     /// </summary>
     /// <remarks>
-    /// 供 <see cref="TokenExpiryPolicy.EffectiveThresholdSeconds"/> 计算 TTL 感知的过期提前量
-    /// （<c>min(配置阈值, ttl/2)</c>）。短 TTL 令牌在固定 300 秒提前量下会"刚签发即被判为需刷新"，
-    /// 导致缓存永不命中、每次请求都刷新。
-    /// <para>为 0 时退化为使用配置的过期提前量，与历史行为一致（存量数据零破坏）。</para>
+    /// 供 TTL 感知提前量计算使用；为 0 时退化为使用配置的提前量。
     /// </remarks>
     public long IssuedAt { get; set; }
 

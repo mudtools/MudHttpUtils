@@ -112,26 +112,16 @@ public class OAuth2Options
     public bool AllowDefaultScopeRefreshTokenFallback { get; set; }
 
     /// <summary>
-    /// R-P2-01：将 OAuth2 令牌端点限制为<b>公网地址</b>（拒绝私网 / 回环 / 链路本地 / 云元数据 / CGNAT）。默认 <c>false</c>。
+    /// 是否要求 OAuth2 令牌端点为公网地址（拒绝私网、回环、链路本地、云元数据与 CGNAT）。默认 <c>false</c>。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <b>默认 <c>false</c></b>：令牌端点来自<b>宿主机配置</b>而非终端用户输入，
-    /// SSRF 的"攻击者可控 URL"前提不成立；而默认拒绝私网会<b>直接打断内网 IdP</b>（内网 https 端点是最常见部署形态）。
-    /// 故本属性是**新增的收紧能力**，而非默认安全策略。
-    /// </para>
-    /// <para>
-    /// 设为 <c>true</c> 时（仅在端点确为公网公共服务时开启）：
-    /// ① 端点字符串校验拒绝私网/元数据字面量地址；
-    /// ② <c>AddMudHttpOAuth2TokenManager</c> 额外安装连接期 IP 准入处理器，阻断 DNS 重绑定（TOCTOU）。
-    /// </para>
-    /// <para>注意：域名形式的端点由连接期 IP 准入兜底（字符串校验无法在解析前判定其解析结果）。</para>
+    /// 默认关闭：令牌端点来自宿主配置而非终端用户输入，且默认拒绝私网会打断常见的内网 IdP 部署。
+    /// 开启后端点字符串校验拒绝私网与元数据地址，并安装连接期 IP 准入处理器阻断 DNS 重绑定；域名端点的解析结果由连接期准入兜底。
     /// </remarks>
     public bool RestrictOAuth2EndpointsToPublicAddresses { get; set; }
 
     /// <summary>
-    /// P2.9（TK-22）安全的调试字符串：对 <see cref="ClientSecret"/> 做脱敏（保留前缀 + 长度），
-    /// 防止结构化日志或配置转储中泄漏明文客户端密钥。
+    /// 返回脱敏后的调试字符串，<see cref="ClientSecret"/> 只保留前缀与长度。
     /// </summary>
     public override string ToString()
     => $"OAuth2Options{{ ClientId={ClientId}, ClientSecret={RedactSecret(ClientSecret)}, " +

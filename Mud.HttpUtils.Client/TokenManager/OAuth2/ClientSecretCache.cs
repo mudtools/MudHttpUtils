@@ -7,24 +7,15 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// P1.8（TK-13）客户端密钥 TTL 缓存：取代 <c>Lazy&lt;Task&lt;string?&gt;&gt;</c>，支持按 TTL 轮换密钥，
-/// 且工厂故障不缓存（下一次调用重新解析）。
+/// 客户端密钥的 TTL 缓存。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 原 <see cref="System.Lazy{T}"/> 永久缓存解析结果，密钥轮换不生效；若解析 Task 故障，故障结果也会被永久缓存。
-/// 本实现改为：命中缓存且未过期直接返回；未命中/已过期则进入信号量闸内重新解析。
-/// </para>
-/// <para>
-/// 线程安全：<see cref="SemaphoreSlim"/> 确保同一时刻只有一个线程执行工厂解析并写入缓存，
-/// 避免缓存击穿（Stampede）；读取路径通过 <c>Volatile.Read</c> 保证 <c>_expiresAtTicks</c>
-/// 跨线程可见性。
-/// </para>
+/// 命中且未过期直接返回，未命中或已过期进入闸门内重新解析；TTL 不大于 0 表示不缓存（每次重新解析）。
+/// 工厂返回 null、空串或抛异常时不写缓存。线程安全：闸门保证同一时刻只有一次解析，读取走 Volatile。
 /// </remarks>
 internal sealed class ClientSecretCache : IDisposable
 {
-    // TTL 改为按需读取的委托，使 OAuth2Options.ClientSecretCacheTtlSeconds 的热更新真正生效。
-    // 原实现把 TimeSpan 在构造时固化，配置变更必须重建管理器实例才生效（且重建管理器会丢失令牌缓存）。
+    // TTL 按需读取的委托，使 OAuth2Options.ClientSecretCacheTtlSeconds 的热更新即时生效。
     private readonly Func<TimeSpan> _ttlProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _value;
@@ -40,7 +31,7 @@ internal sealed class ClientSecretCache : IDisposable
     }
 
     /// <summary>
-    /// G1：以**可替换时钟**初始化（确定性时间测试用）。
+    /// 以可替换时钟初始化（确定性时间测试用）。
     /// </summary>
     /// <param name="ttlProvider">TTL 委托（支持配置热更新）。</param>
     /// <param name="clock">时钟实现；传 <see cref="SystemClock.Instance"/> 即等价默认行为。</param>
@@ -63,29 +54,17 @@ internal sealed class ClientSecretCache : IDisposable
     {
     }
 
-    /// <summary>G1：时钟接缝（默认真实系统时钟）。</summary>
+    /// <summary>时钟接缝（默认真实系统时钟）。</summary>
     private readonly ISystemClock _clock;
 
     /// <summary>
-    /// 获取缓存的密钥；未命中或已过期时通过 <paramref name="factory"/> 解析并写入缓存。
-    /// TMX-01：TTL &lt;= 0 时短路返回工厂结果（不读缓存、不进闸门、不写缓存）——修正原实现 TTL=0 反而永久缓存（long.MaxValue）的语义反转。
-    /// 工厂签名贯通取消令牌，使密钥解析可被 <c>RefreshTimeoutSeconds</c> 兜底中断。
+    /// 获取缓存的密钥；未命中或已过期时经 <paramref name="factory"/> 解析并写回缓存。
     /// </summary>
-    /// <param name="factory">解析工厂（内部应已 try/catch 回退配置值，不应抛出）。接收取消令牌以便支持超时中断。</param>
+    /// <param name="factory">解析工厂，接收取消令牌以支持超时中断；不应抛出。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>解析出的密钥。</returns>
     /// <remarks>
-    /// <b>MT-04</b>：修复 TTL 语义反转。原实现在 TTL == <see cref="TimeSpan.Zero"/> 时把
-    /// <c>_expiresAtTicks</c> 写成 <see cref="long.MaxValue"/>，使"TTL=0"实际等价于
-    /// <b>永久缓存</b> —— 与 <see cref="OAuth2Options.ClientSecretCacheTtlSeconds"/> 文档承诺的
-    /// "设为 0 表示不缓存（每次刷新都重新解析密钥）"完全相反，密钥轮换永不生效。
-    /// 现在 TTL &lt;= 0 直接短路走工厂，不进入缓存路径。
-    /// <para>
-    /// 同时修正两点：① <c>_value</c> 改为 <c>Volatile.Read</c>/<c>Volatile.Write</c>，消除非同步读写；
-    /// ② 工厂返回 null/空时不写入缓存（避免把"未就绪"固化），与类注释"故障不缓存"一致。
-    /// <b>L-10</b>：TTL 每次调用时从 <c>ttlProvider</c> 读取，配置热更新即时生效。
-    /// <b>TMX-09</b>：工厂签名贯通取消令牌，密钥解析可被 <c>RefreshTimeoutSeconds</c> 兜底中断。
-    /// </para>
+    /// TTL 不大于 0 时短路：清除已驻留的值、不读缓存、不进闸门、不写缓存；TTL 每次调用读取，配置热更新即时生效。
     /// </remarks>
     public async Task<string?> GetAsync(Func<CancellationToken, Task<string?>> factory, CancellationToken ct)
     {
@@ -120,14 +99,12 @@ internal sealed class ClientSecretCache : IDisposable
             // 空结果不缓存（解析出空串说明密钥源异常/未就绪，不应固化）。
             if (string.IsNullOrEmpty(resolved))
             {
-                // R-P2-05（C3）：解析失败时**同时清除**上一次的陈旧值 —— 原实现只"不写入"，
-                // 已过期的旧密钥仍以明文形式驻留内存直到下次覆盖（本类承载的是 client_secret）。
+                // 密钥解析失败时同时清除陈旧值：client_secret 不应以明文形式驻留内存。
                 Clear();
             }
             else
             {
-                // 用闸内重新读取的 TTL（配置可能在等待闸期间变化）；
-                // TTL 自"解析完成"起算（原实现用进闸门前时间，密钥服务慢时会"落位即过期"）。
+                // 用闸内重新读取的 TTL（配置可能在等待闸期间变化），且自解析完成时起算。
                 var effectiveTtl = _ttlProvider();
                 if (effectiveTtl > TimeSpan.Zero)
                 {
@@ -150,16 +127,11 @@ internal sealed class ClientSecretCache : IDisposable
     }
 
     /// <summary>
-    /// R-P2-05（C3）：清除缓存中的密钥明文（幂等、线程安全）。
+    /// 清除缓存中的密钥明文（幂等、线程安全）。
     /// </summary>
     /// <remarks>
-    /// 调用点：① 密钥解析失败（陈旧值不再有使用价值，继续驻留只是扩大泄漏面）；
-    /// ② TTL 被配置为"不缓存"；③ <see cref="Dispose"/>（管理器释放时）。
-    /// <para>
-    /// 说明：.NET 字符串不可变，本方法只能解除引用而无法擦除已分配的内存 ——
-    /// 这是"字符串承载密钥"的固有局限（真正零驻留需 <c>byte[]</c> + <c>CryptographicOperations.ZeroMemory</c>，
-    /// 属未来大版本议题，已在 <see cref="OAuth2Options.ClientSecret"/> 文档中标明）。
-    /// </para>
+    /// 在密钥解析失败、TTL 配置为不缓存与 <see cref="Dispose"/> 时调用。
+    /// 字符串不可变，本方法只能解除引用，无法擦除已分配内存。
     /// </remarks>
     public void Clear()
     {
@@ -168,17 +140,16 @@ internal sealed class ClientSecretCache : IDisposable
     }
 
     /// <summary>
-    /// R-P2-05 测试观测钩子：缓存中是否仍持有密钥明文（经 <c>InternalsVisibleTo</c> 使用）。
+    /// 测试观测钩子：缓存中是否仍持有密钥明文（经 InternalsVisibleTo 使用）。
     /// </summary>
     internal bool HasCachedValueForTest => Volatile.Read(ref _value) != null;
 
     /// <summary>
-    /// R-P2-05（C3）：释放缓存 —— 清除密钥明文。
+    /// 释放缓存并清除密钥明文。
     /// </summary>
     /// <remarks>
-    /// 刻意<b>不</b> Dispose <see cref="_gate"/>：与 <c>KeyedLockTable.Dispose</c> 同一决策 ——
-    /// 在途 <see cref="GetAsync"/> 的 <c>Release()</c> 必须安全（否则抛 <see cref="ObjectDisposedException"/>）。
-    /// <see cref="SemaphoreSlim"/> 在未创建等待句柄时也不持有需要确定性释放的资源。
+    /// 不 Dispose 闸门：在途 <see cref="GetAsync"/> 的释放调用必须安全，不能抛 <see cref="ObjectDisposedException"/>；
+    /// <see cref="SemaphoreSlim"/> 在未创建等待句柄时不持有需确定性释放的资源。
     /// </remarks>
     public void Dispose() => Clear();
 }

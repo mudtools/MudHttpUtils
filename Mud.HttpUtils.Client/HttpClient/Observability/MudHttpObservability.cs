@@ -210,11 +210,8 @@ internal static class MudHttpObservability
         MudHttpMeter.RequestDuration.Record(elapsedMs, tags);
     }
 
-    /// <summary>
-    /// G32：记录取消（OCE 且 cancellationToken 已触发）语义。
-    /// 指标 <c>outcome=cancelled</c>；Span 保持未设置状态（OTel：被取消的 Span 不设 Error）。
-    /// 诊断事件仍由调用方发出 <c>RequestFailed</c>（事件成对性，G19 教训）。
-    /// </summary>
+    /// <summary>记录取消结果。</summary>
+    /// <remarks>指标 outcome 记为 cancelled，Span 不设 Error 状态；失败诊断事件由调用方发出。</remarks>
     public static void RecordCancellation(
     Activity? activity,
     double elapsedMs,
@@ -231,13 +228,11 @@ internal static class MudHttpObservability
         MudHttpMeter.RequestDuration.Record(elapsedMs, tags);
     }
 
-    /// <summary>
-    /// 按状态码记录结果语义（异常驱动路径复用）。
-    /// 4xx → <c>outcome=client_error</c> + Span Ok（与 Handler 路径 <c>GetOutcome</c> 对齐，G10 语义延伸）；
-    /// 5xx → <c>outcome=server_error</c> + Span Error。
-    /// 供 4xx 触发 <c>EnsureSuccessStatusCodeAsync</c> 抛 <see cref="ApiException"/> 的调用方
-    /// 以异常感知失败、但业务上属正常流的路径使用（G32/语义校准批次）。
-    /// </summary>
+    /// <summary>按状态码记录结果。</summary>
+    /// <remarks>
+    /// 4xx 记 client_error 且 Span 置为成功，5xx 记 server_error 且 Span 置为错误。
+    /// 供以异常感知失败、但业务上属正常流的调用方使用。
+    /// </remarks>
     public static void RecordOutcomeFromStatusCode(
     Activity? activity,
     int statusCode,
@@ -466,16 +461,12 @@ internal static class MudHttpObservability
         MudHttpMeter.DownloadDuration.Record(elapsedMs, tags);
     }
 
-    /// <summary>
-    /// G33：发出下载失败事件并记录耗时指标（字节数无法确定，不记录；双路径共享）。
-    /// </summary>
+    /// <summary>记录下载失败事件与耗时指标。</summary>
     /// <param name="request">请求消息。</param>
     /// <param name="clientName">客户端名称。</param>
     /// <param name="elapsedMs">下载阶段耗时。</param>
     /// <param name="ex">失败异常。</param>
-    /// <param name="cancellationToken">调用方取消令牌 —— M7-T12）三态口径：
-    /// OCE 且调用方令牌已触发记 <c>outcome=cancelled</c>（与 ExecuteWithObservabilityAsync 一致）；
-    /// 平台超时 TCE（调用方令牌未触发）仍记 <c>error</c>。</param>
+    /// <param name="cancellationToken">调用方取消令牌：已触发时结果记为 cancelled，否则记为 error。</param>
     internal static void RecordDownloadFailed(
     HttpRequestMessage request, string? clientName, double elapsedMs, Exception ex,
     CancellationToken cancellationToken = default)

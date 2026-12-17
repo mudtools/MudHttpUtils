@@ -11,67 +11,30 @@ using System.Security.Cryptography;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 默认的 HMAC 签名提供者实现，使用 HMAC-SHA256 算法生成和验证请求签名。
+/// 提供 HMAC-SHA256 请求签名生成与验证。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 该类实现了 <see cref="IHmacSignatureProvider"/> 接口，用于 HTTP 请求的 HMAC 签名生成和验证。
-/// 签名算法使用 HMAC-SHA256，确保请求的完整性和来源可信性。
-/// </para>
-/// <para>
-/// 签名串构建规则：
-/// <list type="number">
-/// <item><description>HTTP 方法（大写）</description></item>
-/// <item><description>请求路径</description></item>
-/// <item><description>排序后的查询参数（按字典序）</description></item>
-/// <item><description>请求体内容的 Base64 编码（如果有）</description></item>
-/// </list>
-/// 各部分之间使用换行符（\n）分隔。
-/// </para>
-/// <para>
-/// 该实现包含定时比较（constant-time comparison）功能，防止时序攻击（timing attack）。
-/// </para>
-/// <para>
-/// M6-D4-A）防重放签名：默认<b>关闭</b>（<see cref="RequireAntiReplay"/> = <c>false</c>，维持既有签名串口径与确定性）。
-/// 开启后签名串首行固定为两行防重放要素，服务端可据此拒绝过期/重复请求：
-/// <code>
-/// X-Timestamp: {Unix 秒}
-/// X-Nonce: {8 字节随机值的十六进制小写}
-/// HTTP_METHOD
-/// /path
-/// sorted=query
-/// base64Body
-/// </code>
-/// 两个值同时写入请求头，使 <see cref="VerifySignatureAsync"/> 能在同一请求上复算一致；
-/// 请求已携带这两个头时直接复用（服务端校验入站请求即依赖此路径，按原值复算签名）。
-/// </para>
-/// <para>
-/// <b>nonce 去重与时间窗校验由服务端负责</b>：本提供者不保存任何 nonce 状态（客户端无状态、无额外内存与跨节点一致性问题）。
-/// 服务端应自行维护 nonce 缓存（建议 TTL 覆盖可接受的时间窗，如 5 分钟）并拒绝时间戳偏移过大的请求。
-/// </para>
+/// 签名串为「方法、路径、字典序查询串、Base64 请求体」按换行拼接，启用 <see cref="RequireAntiReplay"/> 时首两行为时间戳与随机数。
+/// 验证使用常量时间比较；nonce 去重与时间窗校验由服务端负责，本类不保存状态。
+/// 实例无状态、线程安全。
 /// </remarks>
 /// <example>
-/// 使用示例：
 /// <code>
 /// var provider = new DefaultHmacSignatureProvider();
-/// 
-/// // 生成签名
 /// var signature = await provider.GenerateSignatureAsync(request, secretKey);
-/// 
-/// // 验证签名
 /// var isValid = await provider.VerifySignatureAsync(request, signature, secretKey);
 /// </code>
 /// </example>
 public class DefaultHmacSignatureProvider : IHmacSignatureProvider
 {
-    /// <summary>防重放时间戳头名（M6-HC-25）。</summary>
+    /// <summary>防重放时间戳头名。</summary>
     internal const string TimestampHeaderName = "X-Timestamp";
 
-    /// <summary>防重放随机数头名（M6-HC-25）。</summary>
+    /// <summary>防重放随机数头名。</summary>
     internal const string NonceHeaderName = "X-Nonce";
 
     /// <summary>
-    /// 初始化签名提供者（默认关闭防重放签名，行为与历史版本一致）。
+    /// 初始化签名提供者，默认关闭防重放签名。
     /// </summary>
     public DefaultHmacSignatureProvider()
     : this(requireAntiReplay: false)
@@ -82,11 +45,11 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
     /// 初始化签名提供者，并指定是否启用防重放签名。
     /// </summary>
     /// <param name="requireAntiReplay">
-    /// 为 <c>true</c> 时把 <c>X-Timestamp</c>（Unix 秒）与 <c>X-Nonce</c>（8 字节随机十六进制）
-    /// 固定置于签名串首两行，并写入请求头；为 <c>false</c>（默认）时维持原有确定性签名串。
+    /// <c>true</c> 时把 <c>X-Timestamp</c>（Unix 秒）与 <c>X-Nonce</c>（8 字节随机十六进制）
+    /// 置于签名串首两行并写入请求头；<c>false</c>（默认）时签名确定。
     /// </param>
     /// <remarks>
-    /// 注意：开启后签名不再确定（同一请求重复生成会得到不同签名），服务端必须实现 nonce 去重与时间窗校验才能获得防重放收益。
+    /// 开启后同一请求重复生成会得到不同签名，服务端须实现 nonce 去重与时间窗校验。
     /// </remarks>
     public DefaultHmacSignatureProvider(bool requireAntiReplay)
     {
@@ -94,29 +57,19 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
     }
 
     /// <summary>
-    /// M6-HC-25：是否启用防重放签名（时间戳 + 随机数入签）。默认 <c>false</c>。
+    /// 是否启用防重放签名（时间戳与随机数入签）。默认 <c>false</c>。
     /// </summary>
     public bool RequireAntiReplay { get; }
 
     /// <summary>
-    /// 异步生成 HTTP 请求的 HMAC 签名。
+    /// 异步生成请求的 HMAC 签名。
     /// </summary>
     /// <param name="request">要签名的 HTTP 请求消息。</param>
-    /// <param name="secretKey">用于签名的密钥。</param>
-    /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
+    /// <param name="secretKey">签名密钥。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>Base64 编码的 HMAC-SHA256 签名。</returns>
-    /// <exception cref="ArgumentNullException">当 <paramref name="request"/> 为 null 时抛出。</exception>
-    /// <exception cref="ArgumentException">当 <paramref name="secretKey"/> 为空时抛出。</exception>
-    /// <remarks>
-    /// <para>
-    /// 签名生成过程：
-    /// <list type="number">
-    /// <item><description>构建签名串（包含方法、路径、查询参数、请求体）</description></item>
-    /// <item><description>使用 HMAC-SHA256 和密钥对签名串进行哈希计算</description></item>
-    /// <item><description>将哈希结果转换为 Base64 字符串</description></item>
-    /// </list>
-    /// </para>
-    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="request"/> 为 null。</exception>
+    /// <exception cref="ArgumentException"><paramref name="secretKey"/> 为空。</exception>
     public async Task<string> GenerateSignatureAsync(
     HttpRequestMessage request,
     string secretKey,
@@ -136,24 +89,15 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
     }
 
     /// <summary>
-    /// 异步验证 HTTP 请求的签名是否有效。
+    /// 异步验证请求签名的有效性。
     /// </summary>
     /// <param name="request">要验证的 HTTP 请求消息。</param>
-    /// <param name="signature">要验证的签名字符串（Base64 编码）。</param>
-    /// <param name="secretKey">用于验证的密钥。</param>
-    /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
-    /// <returns>如果签名有效则返回 true，否则返回 false。</returns>
+    /// <param name="signature">待验证的 Base64 签名。</param>
+    /// <param name="secretKey">签名密钥。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>签名有效返回 true。</returns>
     /// <remarks>
-    /// <para>
-    /// 验证过程：
-    /// <list type="number">
-    /// <item><description>使用相同的算法重新生成预期签名</description></item>
-    /// <item><description>使用定时比较（constant-time comparison）对比提供的签名和预期签名</description></item>
-    /// </list>
-    /// </para>
-    /// <para>
-    /// 使用定时比较可以防止时序攻击，确保比较操作的时间不依赖于签名的匹配程度。
-    /// </para>
+    /// 常量时间比较，避免按匹配程度泄露时序信息；非法 Base64 返回 false 而不抛异常。
     /// </remarks>
     public async Task<bool> VerifySignatureAsync(
     HttpRequestMessage request,
@@ -179,30 +123,16 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
             return false;
         }
 
-        // 常量时间比较收敛到 SecurityHelper（与 DefaultAesEncryptionProvider 共用唯一实现）
+        // 常量时间比较的唯一实现位于 SecurityHelper（与本类共用）
         return SecurityHelper.FixedTimeEquals(signatureBytes, expectedBytes);
     }
 
     /// <summary>
-    /// 构建用于 HMAC 签名的签名字符串。
+    /// 构建用于 HMAC 计算的签名字符串。
     /// </summary>
     /// <param name="request">HTTP 请求消息。</param>
-    /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
-    /// <returns>构建完成的签名字符串。</returns>
-    /// <remarks>
-    /// <para>
-    /// 签名字符串格式（每部分以换行符分隔）：
-    /// <code>
-    /// HTTP_METHOD
-    /// /path/to/resource
-    /// sorted=query&amp;parameters=here
-    /// base64EncodedRequestBody (optional)
-    /// </code>
-    /// </para>
-    /// <para>
-    /// 查询参数按字典序排序以确保一致性，请求体使用 Base64 编码。
-    /// </para>
-    /// </remarks>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>各字段以换行分隔的签名字符串。</returns>
     private async Task<string> BuildSignatureStringAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder();
@@ -223,9 +153,7 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
         sb.Append(request.Method.Method.ToUpperInvariant());
         sb.Append('\n');
 
-        // F-02 延迟签名发射点使相对 URI 请求首次可运行：生成代码在 BaseAddress 解析前以相对 URI
-        // 构造 HttpRequestMessage，而 AbsolutePath/Query 对相对 URI 会抛 InvalidOperationException，
-        // 故对相对 URI 手动拆分路径与查询串（客户端签名与服务端重建须使用同一口径）。
+        // 相对 URI 上取 AbsolutePath/Query 会抛异常，故手动拆分路径与查询串（服务端重建须同口径）。
         var uri = request.RequestUri;
         string path;
         string query;
@@ -279,7 +207,7 @@ public class DefaultHmacSignatureProvider : IHmacSignatureProvider
     /// 读取请求上已有的防重放头值；缺失时按 <paramref name="factory"/> 生成并写回请求头。
     /// </summary>
     /// <remarks>
-    /// 复用已有值是<b>验证</b>路径成立的前提：<see cref="VerifySignatureAsync"/> 在同一请求对象上复算签名，
+    /// 复用已有值是验证路径成立的前提：<see cref="VerifySignatureAsync"/> 在同一请求对象上复算签名，
     /// 服务端则读取入站请求已携带的头值。若每次都生成新值，签名将永远无法自校验通过。
     /// </remarks>
     private static string GetOrAddHeaderValue(HttpRequestMessage request, string headerName, Func<string> factory)

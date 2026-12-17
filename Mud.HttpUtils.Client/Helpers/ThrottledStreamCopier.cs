@@ -9,19 +9,10 @@ using System.Diagnostics;
 
 namespace Mud.HttpUtils.Helpers;
 
-/// <summary>
-/// 带时间节流的流复制 —— 下载/上传进度回调的统一实现。
-/// </summary>
+/// <summary>按时间节流上报进度的流复制。</summary>
 /// <remarks>
-/// <para>
-/// 若每个缓冲区（默认 81920 字节）都触发一次 <see cref="IProgress{T}.Report"/>，
-/// GB 级传输每秒会产生数百至数千次回调，导致 UI 线程高频刷新、
-/// <see cref="IProgress{T}"/> 投递排队堆积、日志海量输出。
-/// </para>
-/// <para>节流策略：首次立即上报 + 距上次上报超过 100ms 再上报 + 收尾补齐最终值（不重复上报相同值）。</para>
-/// <para>
-/// 使用 <see cref="Stopwatch.GetTimestamp"/> 而非 <c>Environment.TickCount64</c>，兼容 netstandard2.0。
-/// </para>
+/// 首次立即上报，之后每 100ms 最多上报一次，结束时补齐最终值且不重复上报相同值；
+/// 避免逐缓冲区回调造成 UI 与日志压力。时间源兼容 netstandard2.0。
 /// </remarks>
 internal static class ThrottledStreamCopier
 {

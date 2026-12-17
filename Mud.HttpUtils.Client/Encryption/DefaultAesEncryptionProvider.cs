@@ -14,41 +14,24 @@ using System.Threading;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 默认 AES 加密提供程序实现，使用 AES 对称加密算法进行数据加密和解密。
+/// 提供 AES 认证加密与解密。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 本提供程序<b>始终使用认证加密</b>（AEAD / Encrypt-then-MAC）。产出的密文首字节为<b>信封版本前缀</b>，
-/// 格式为二者之一（见 <see cref="AesEncryptionOptions.RequireCrossRuntimePortable"/>）：
-/// </para>
-/// <list type="bullet">
-/// <item><c>0x02</c>（net8.0/net10.0 且 <c>AesGcm.IsSupported</c>）：AesGcm —— <c>[0x02][nonce(12)][tag(16)][密文]</c></item>
-/// <item><c>0x03</c>：CBC + HMAC-SHA256 Encrypt-then-MAC —— <c>[0x03][IV(16)][MAC(32)][密文]</c></item>
-/// </list>
-/// <para>
-/// <b>解密仅按首字节版本前缀分派，不依赖任何运行时配置</b>：格式由密文自身唯一确定，
-/// 从而杜绝"配置变更导致同一段密文被按另一种格式解析"的静默数据损坏风险。
-/// 完整性校验失败抛 <see cref="CryptographicException"/>（而非返回乱码）。
-/// </para>
-/// <para>
-/// 版本字节空间：<c>0x00</c> 保留为非法哨兵（永不用作版本，便于识别全零/未初始化数据）；
-/// <c>0x01</c> 曾用于 v1 裸 CBC，该路径已移除且编号<b>永久冻结不再复用</b>；
-/// <c>0x02</c>/<c>0x03</c> 在用；<c>0x04</c>~<c>0x0F</c> 保留给未来对称算法；<c>0x10</c>~<c>0xFF</c> 保留给未来扩展。
-/// </para>
+/// 密文为带版本前缀的信封：首字节 0x02 为 AesGcm，0x03/0x04 为 CBC + HMAC-SHA256（0x04 使用 HKDF 分离的加密/MAC 子密钥）。
+/// 解密仅按该前缀分派、不读取运行时配置；前缀缺失、长度不足或完整性校验失败均抛 <see cref="CryptographicException"/>。
+/// 实例线程安全；<see cref="Dispose"/> 清零密钥后，加密与解密会抛 <see cref="ObjectDisposedException"/>。
 /// </remarks>
 public sealed class DefaultAesEncryptionProvider : IEncryptionProvider, IDisposable
 {
     // ---- 信封版本字节空间（详见类备注；0x00/0x01 仅文档声明，不定义未使用的常量）----
 
-    /// <summary>v2：AesGcm。布局 <c>[0x02][nonce(12)][tag(16)][密文]</c>。</summary>
+    /// <summary>信封版本号：AesGcm。</summary>
     private const byte EnvelopeVersionGcm = 0x02;
 
-    /// <summary>v3：CBC + HMAC-SHA256（Encrypt-then-MAC）。布局 <c>[0x03][IV(16)][MAC(32)][密文]</c>。</summary>
+    /// <summary>信封版本号：CBC + HMAC-SHA256。</summary>
     private const byte EnvelopeVersionCbcHmac = 0x03;
 
-    /// <summary>
-    /// v4：CBC + HMAC-SHA256 + HKDF 密钥分离。布局 <c>[0x04][IV(16)][MAC(32)][密文]</c>（M5-HC-13）。
-    /// </summary>
+    /// <summary>信封版本号：CBC + HMAC-SHA256，HKDF 密钥分离。</summary>
     private const byte EnvelopeVersionCbcHmacKeySep = 0x04;
 
     // ---- 尺寸常量 ----
@@ -118,7 +101,7 @@ public sealed class DefaultAesEncryptionProvider : IEncryptionProvider, IDisposa
 
         _useGcm = ResolveUseGcm(requireCrossRuntimePortable);
 
-        // 不支持 GCM 时静默降级会导致"为什么这份密文是 0x03"不可诊断，此处显式记录。
+        // 不支持 AesGcm 时显式记录降级，使密文版本可解释。
         if (!_useGcm)
         {
             MudHttpClientLog.AesGcmUnavailableFallbackToCbcHmac(
@@ -234,7 +217,7 @@ public sealed class DefaultAesEncryptionProvider : IEncryptionProvider, IDisposa
     }
 
     /// <summary>
-    /// 按密文首字节（信封版本前缀）分派解密。<b>不读取任何配置字段</b>。
+    /// 按密文首字节（信封版本前缀）分派解密。不读取任何配置字段。
     /// </summary>
     private byte[] DecryptCore(byte[] fullBytes)
     {
@@ -264,9 +247,8 @@ public sealed class DefaultAesEncryptionProvider : IEncryptionProvider, IDisposa
                 return DecryptCbcThenHmac(fullBytes, keySeparated: false);
 
             case EnvelopeVersionCbcHmacKeySep:
-                // 0x04 的 enc/mac 子密钥由 HKDF 从主密钥派生，未启用密钥分离的实例无此子密钥
-                // （_encKey/_macKey 为 null）。此前会退化用主密钥验 MAC → 抛"密文完整性校验失败"，
-                // 把配置不匹配误报为篡改；此处显式拒绝并给出可操作的修复指引。
+                // 0x04 的 enc/mac 子密钥由 HKDF 派生，未启用密钥分离的实例没有子密钥，
+                // 用主密钥验 MAC 会把配置不匹配误报为篡改，故此处直接拒绝。
                 if (!_enableKeySeparation)
                 {
                     throw new CryptographicException(
@@ -389,7 +371,7 @@ public sealed class DefaultAesEncryptionProvider : IEncryptionProvider, IDisposa
     }
 
     /// <summary>
-    /// 计算 <c>HMAC-SHA256(IV || 密文)</c>。
+    /// 计算 IV 与密文的 HMAC-SHA256 标签。
     /// </summary>
     private byte[] ComputeHmac(byte[] iv, byte[] cipherBytes, bool useSeparatedMacKey = false)
     {

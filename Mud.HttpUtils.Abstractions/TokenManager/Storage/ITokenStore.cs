@@ -8,29 +8,10 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌持久化存储契约，定义令牌的保存和读取操作。
+/// 定义令牌的持久化存取操作。
 /// </summary>
 /// <remarks>
-/// 实现此接口以将令牌持久化到分布式缓存、数据库或其他存储介质中，
-/// 从而在应用重启或跨实例部署时保持令牌状态。
-/// <para>
-/// <b>分层定位</b>：本接口是<b>持久化 SPI（Durable，可跨进程/跨实例）</b>，与进程内缓存契约
-/// <see cref="ITokenCache{T}"/>（Volatile，管理器直接消费）是互补层次而非替代关系。
-/// 进程内缓存场景请实现 <see cref="ITokenCache{T}"/>。
-/// </para>
-/// <para>
-/// <b>自动桥接（B-2，2026-10-13 起）</b>：注册本接口（或 <c>IEncryptedTokenStore</c> /
-/// <c>IUserTokenStore</c>）实现后，<c>ITokenCache&lt;T&gt;</c> 的 DI 回退注册会<b>自动桥接</b>
-/// （<c>TokenStoreBackedTokenCache&lt;T&gt;</c>）：租户维度由 <c>ITokenStore</c>/<c>IEncryptedTokenStore</c> 接管，
-/// 用户维度由 <c>IUserTokenStore</c> 接管，无需手动包装。例外情形：
-/// <list type="bullet">
-/// <item><description>宿主<b>显式</b>注册 <see cref="ITokenCache{T}"/> → 显式优先，自动桥接不生效
-/// （store 由宿主自理；<c>ValidateMudHttpAppManagement</c> 给出 EventId 191 信息级提示）；</description></item>
-/// <item><description>自动桥接仅作用于<b>经构造注入</b> <see cref="ITokenCache{T}"/> 的管理器；
-/// 使用内建内存缓存的管理器不消费本回退；</description></item>
-/// <item><description>仅注册 <c>IUserTokenStore</c> 时<b>租户维度不桥接</b>（其无 userId 成员语义未定义）。</description></item>
-/// </list>
-/// </para>
+/// 本接口为跨进程持久化 SPI，与进程内缓存 <see cref="ITokenCache{T}"/> 互补。注册实现后进程内缓存会经桥接器委托其读写；宿主显式注册 <see cref="ITokenCache{T}"/> 时以显式注册为准。
 /// </remarks>
 public interface ITokenStore
 {

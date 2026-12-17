@@ -10,32 +10,16 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 基于内存的用户级令牌存储实现，支持按用户标识隔离令牌数据。
+/// 按用户标识隔离令牌的内存存储。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此类实现 <see cref="IUserTokenStore"/> 接口（继承自 <see cref="ITokenStore"/>），
-/// 提供按用户 ID 隔离的令牌存储能力。每个用户拥有独立的令牌存储空间，
-/// 不同用户的同名令牌类型互不干扰。
-/// </para>
-/// <para>
-/// 实现特点：
-/// <list type="bullet">
-/// <item>用户隔离：每个用户的令牌存储在独立的字典中</item>
-/// <item>线程安全：使用嵌套的 <see cref="ConcurrentDictionary{String, TokenEntry}"/> 确保并发访问安全</item>
-/// <item>过期检查：获取令牌时自动验证过期时间</item>
-/// <item>桶数有界：写入路径在用户桶数超过 1 万时惰性清扫空壳桶，防海量短命 userId 造成内存滞留（M6-HC-28）</item>
-/// <item>显式接口实现：<see cref="ITokenStore"/> 的无用户 ID 方法通过显式接口实现提供，调用时需通过接口类型引用</item>
-/// </list>
-/// </para>
+/// 每个 userId 独立成桶，不同用户的同名令牌类型互不干扰；userId 按序数比较（大小写敏感），tokenType 不区分大小写。
+/// 读取时校验过期；桶数超过 1 万时写入路径顺带清扫空壳桶，保持桶数有界。实例线程安全。
+/// 无 userId 的成员以显式接口实现提供，须通过 <see cref="ITokenStore"/> 引用调用，其语义不对应用户维度。
 /// </remarks>
 /// <example>
 /// <code>
-/// // 注册到依赖注入容器（用户级持久化 SPI；仅注册不会让管理器获得持久化能力，
-/// // 组合用法经 TokenStoreBackedTokenCache&lt;T&gt; 桥接进入管理器管线）
 /// services.AddSingleton&lt;IUserTokenStore, MemoryUserTokenStore&gt;();
-///
-/// // 使用存储（必须使用带 userId 的重载 —— 无 userId 成员的语义未定义）
 /// var store = serviceProvider.GetRequiredService&lt;IUserTokenStore&gt;();
 /// await store.SetAccessTokenAsync("user123", "UserAccessToken", "access_token", 3600);
 /// var token = await store.GetAccessTokenAsync("user123", "UserAccessToken");
@@ -43,34 +27,28 @@ namespace Mud.HttpUtils;
 /// </example>
 public class MemoryUserTokenStore : IUserTokenStore, IUserTokenStoreCompareExchange
 {
-    // userId 外层比较器改 Ordinal：
-    // 原实现 OrdinalIgnoreCase 令 "User1"/"user1"/大小写不同的邮箱型 ID 共享同一令牌桶（跨用户读取令牌），
-    // 且与 KeyedLockTable（Ordinal）、MemoryCacheTokenCache._keys（默认 Ordinal）两套身份判定分裂。
-    // userId 的大小写归一化责任在调用方入口，存储与缓存层一律 Ordinal。
-    // 内层（tokenType）保留 OrdinalIgnoreCase：tokenType 语义不区分大小写，与 MemoryTokenStore 一致。
+    // userId 外层比较器为 Ordinal：大小写归一化是调用方入口的责任，存储与缓存层一律按序数判定。
+    // 内层（tokenType）保留 OrdinalIgnoreCase，与 MemoryTokenStore 一致。
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, MemoryTokenStore.TokenEntry>> _userStore = new(StringComparer.Ordinal);
 
-    // 用户桶数上限。超过该值后，下一次写入会顺带触发一次全量空壳桶清扫。
-    // 取 1 万：单个空 ConcurrentDictionary 壳约百字节级，1 万个壳的内存占用仍在可接受范围，
-    // 而全量扫描（1 万次 IsEmpty 判定，无分配）在命中阈值时的一次性成本可忽略。
+    // 用户桶数上限：超过后下一次写入顺带触发一次全量空壳桶清扫。
+    // 单个空壳约百字节级，1 万个壳的内存占用可接受，清扫的一次性成本可忽略。
     internal const int UserBucketSweepThreshold = 10000;
 
-    // 全量清扫门控（0=空闲，1=进行中）：并发写入者同时越阈值时只放行一次扫描，避免惊群。
+    // 全量清扫门控（0=空闲，1=进行中）：并发写入者同时越阈值时只放行一次扫描。
     private int _bucketSweepInProgress;
 
     /// <summary>
-    /// M6-HC-28：测试观测钩子（经 <c>InternalsVisibleTo</c>）—— 当前用户桶数量，用于断言「桶数有界」。
+    /// 测试观测钩子（经 InternalsVisibleTo 使用）：当前用户桶数量，用于断言桶数有界。
     /// </summary>
     internal int UserBucketCount => _userStore.Count;
 
     /// <summary>
-    /// 惰性空壳桶清扫 —— 仅在桶数超过 <see cref="UserBucketSweepThreshold"/> 时触发全量扫描，
-    /// 移除并发 <see cref="RemoveAsync"/> 与过期移除后残留的空内层字典（这些正是桶数无界增长的唯一来源）。
+    /// 惰性清扫空壳桶：桶数超过阈值时全量扫描，移除并发移除与过期移除后残留的空内层字典。
     /// </summary>
     /// <remarks>
-    /// 弱一致：并发写入者可能刚向某个空桶填充条目——<c>IsEmpty</c> 为真才移除，误删由下次 Set 恢复（同  口径）。
-    /// 未采用后台心跳清扫：令牌存储是纯内存实现，引入 <c>TokenRefreshBackgroundService</c> 依赖会污染
-    /// <see cref="ITokenStore"/> 的构造契约（其可在无后台服务的宿主中单独注册）。
+    /// 弱一致：并发写入者可能刚向空桶填充条目，仅在 IsEmpty 为真时移除，误删由下次写入恢复。
+    /// 不依赖后台服务，保持 <see cref="ITokenStore"/> 可独立注册。
     /// </remarks>
     private void SweepEmptyBucketsIfNeeded()
     {
@@ -152,9 +130,9 @@ public class MemoryUserTokenStore : IUserTokenStore, IUserTokenStoreCompareExcha
 
     /// <inheritdoc />
     /// <remarks>
-    /// U-7（用户维度扩展）：内存实现的 CAS 是<b>真原子</b> —— 比对用引用相等（<c>TryUpdate</c> 的值比较重载），
+    /// U-7（用户维度扩展）：内存实现的 CAS 是真原子 —— 比对用引用相等（<c>TryUpdate</c> 的值比较重载），
     /// 删除用值比较移除；并发替换导致的引用变更经有界重试吸收。
-    /// 匹配口径为<b>存储中的原始令牌值</b>（与应用维度契约一致：不做过期判定，过期策略由读取路径负责）。
+    /// 匹配口径为存储中的原始令牌值（与应用维度契约一致：不做过期判定，过期策略由读取路径负责）。
     /// </remarks>
     public Task<bool> CompareExchangeAccessTokenAsync(string userId, string tokenType, string expectedToken, string? newToken, long expiresInSeconds = 0, CancellationToken cancellationToken = default)
     {

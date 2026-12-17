@@ -13,20 +13,13 @@ using System.Text.Json;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// SR-M8（P3.4，D12）令牌缓存的加密包装：值经 <see cref="IEncryptionProvider"/> 加密后
-/// 以 Base64 密文字符串写入底层 <see cref="ITokenCache{String}"/>，内存转储/抓取不再暴露明文凭据。
+/// 以加密密文存放令牌值的缓存包装。
 /// </summary>
 /// <typeparam name="T">缓存值类型。</typeparam>
 /// <remarks>
-/// <para>加密引擎复用 <see cref="DefaultAesEncryptionProvider"/>（AEAD / CBC+HMAC 信封已就绪）。</para>
-/// <para>
-/// 密文损坏（密钥轮换 / <see cref="CryptographicException"/>）或反序列化失败（<see cref="JsonException"/>）
-/// 时按 miss 处理（返回 false + Warning 日志），触发上层重新获取令牌，绝不抛出（§0.3-V3 修订）。
-/// </para>
-/// <para>
-/// <b>AOT 注意</b>：默认反射序列化在 net10 AOT 严格模式下受限——AOT 用户应传入基于预生成
-/// JsonSerializerContext 的自定义包装（见 AotVerificationDemo）；类库侧默认实现不强制。
-/// </para>
+/// 值经 <see cref="IEncryptionProvider"/> 加密为 Base64 密文后写入底层字符串缓存，内存转储或抓取不再暴露明文凭据。
+/// 密文损坏或反序列化失败按未命中处理（返回 false 并记 Warning），由上层重新获取，不向调用方抛异常。
+/// AOT 场景应注入携带预生成 JsonSerializerContext 的序列化选项。
 /// </remarks>
 public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
 {
@@ -34,7 +27,7 @@ public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
     private readonly IEncryptionProvider _encryption;
     // 实例级序列化选项（可注入携寄 JsonTypeInfoResolver 的选项以支持 AOT/裁剪）
     private readonly JsonSerializerOptions _jsonOptions;
-    // 解密失败此前完全静默（类注释却承诺"返回 false + Warning 日志"），排障时无从下手。
+    // 解密失败须可观测：无日志时静默，排障时无从下手。
     private readonly ILogger _logger;
 
     private static readonly JsonSerializerOptions s_jsonOptions = new()
@@ -57,7 +50,7 @@ public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
     /// </summary>
     /// <param name="inner">底层字符串缓存（如 <see cref="MemoryCacheTokenCache{String}"/>）。</param>
     /// <param name="encryption">加密提供程序。</param>
-    /// <param name="logger">日志记录器（可选）。为 null 时静默（与历史行为一致）。</param>
+    /// <param name="logger">日志记录器（可选）。为 null 时不输出解密失败告警。</param>
     public EncryptedTokenCache(ITokenCache<string> inner, IEncryptionProvider encryption, ILogger? logger)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
@@ -67,9 +60,9 @@ public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
     }
 
     /// <summary>
-    /// 允许注入携寄 JsonTypeInfoResolver 的序列化选项（AOT/裁剪场景）与诊断日志。
-    /// 序列化失败时降级为"不缓存"（与 TryGet 对称），绝不打断令牌流水线。
+    /// 初始化实例，并注入序列化选项与诊断日志。
     /// </summary>
+    /// <remarks>序列化失败时按「不缓存」处理，与 <see cref="TryGet"/> 对称，不打断令牌流水线。</remarks>
     public EncryptedTokenCache(ITokenCache<string> inner, IEncryptionProvider encryption,
     JsonSerializerOptions? serializerOptions, ILogger? logger = null)
     : this(inner, encryption, logger)
@@ -98,10 +91,8 @@ public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // 放宽异常白名单——FormatException / ObjectDisposedException / 其他非取消异常均按 miss 处理
-            // 按 miss 处理的同时记录 Warning，使"密钥轮换导致密文不可解"等场景可被观测
-            // （此前完全静默，与类注释承诺的"返回 false + Warning 日志"不符）。
-            // P3（M6 阶段五）：缓存键含 userId 等 PII（userId + 分隔符 + scope），日志只输出脱敏键。
+            // 解密失败、密文格式错误与已释放均按未命中处理，并记 Warning 使密钥轮换可被观测；
+            // 缓存键含 userId 等 PII，日志只输出脱敏键。
             _logger.LogWarning(ex, "加密令牌缓存条目解密/反序列化失败，按缓存未命中处理（Key={Key}）", MessageSanitizer.MaskIdentifier(key));
             value = null;
             return false;
@@ -130,7 +121,7 @@ public sealed class EncryptedTokenCache<T> : ITokenCache<T> where T : class
         try { plain = JsonSerializer.Serialize(value, _jsonOptions); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // 与 TryGet 对称——序列化不可用时降级为"不缓存"，绝不打断令牌流水线
+            // 与 TryGet 对称：序列化不可用时按「不缓存」处理，不打断令牌流水线
             MudHttpClientLog.TokenCacheSerializationFailed(_logger, typeof(T).Name, ex.Message, ex);
             return;
         }
