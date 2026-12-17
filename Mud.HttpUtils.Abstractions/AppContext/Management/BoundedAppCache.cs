@@ -39,18 +39,22 @@ internal sealed class BoundedAppCache<TValue>
     // 计数不变量：新增成功 +1、移除成功 -1、清空置 0。并发窗口允许 ±N 漂移，仅用于容量判断。
     private int _count;
 
+    /// <summary>淘汰回调（CR-14）：条目被容量淘汰时调用，供上层清理与该条目关联的外部状态（如熔断状态）。</summary>
+    private readonly Action<string, TValue?>? _onEvicted;
+
     /// <summary>创建缓存。</summary>
     /// <param name="capacity">容量上限（&gt; 0）。</param>
     /// <param name="factory">未命中时的取值委托；构造期缓存一次，热路径零闭包分配。</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> 不大于 0。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> 为 <c>null</c>。</exception>
-    public BoundedAppCache(int capacity, Func<string, TValue?> factory)
+    public BoundedAppCache(int capacity, Func<string, TValue?> factory, Action<string, TValue?>? onEvicted = null)
     {
         if (capacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "缓存容量必须大于 0。");
 
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _capacity = capacity;
+        _onEvicted = onEvicted;
     }
 
     /// <summary>当前条目数（近似值：并发窗口内允许 ±N 漂移）。</summary>
@@ -137,8 +141,21 @@ internal sealed class BoundedAppCache<TValue>
 
         foreach (var key in victims)
         {
-            if (_entries.TryRemove(key, out _))
+            if (_entries.TryRemove(key, out var entry))
+            {
                 Interlocked.Decrement(ref _count);
+                if (_onEvicted is not null)
+                {
+                    try
+                    {
+                        _onEvicted(key, entry.LazyValue.IsValueCreated ? entry.LazyValue.Value : null);
+                    }
+                    catch
+                    {
+                        // 淘汰回调失败不得影响缓存可用性。
+                    }
+                }
+            }
         }
     }
 }

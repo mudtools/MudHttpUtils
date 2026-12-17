@@ -49,7 +49,7 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
         _maxCachedApps = maxCachedApps > 0 ? maxCachedApps : 1024;
 
         // 工厂委托在构造期固定一次（热路径零闭包分配）。
-        _resolvers = new BoundedAppCache<IResiliencePolicyResolver>(_maxCachedApps, CreateResolverOrNull);
+        _resolvers = new BoundedAppCache<IResiliencePolicyResolver>(_maxCachedApps, CreateResolverOrNull, OnResolverEvicted);
     }
 
     /// <inheritdoc />
@@ -83,6 +83,10 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
             _logger as ILogger<ResiliencePolicyResolver> ?? NullLogger<ResiliencePolicyResolver>.Instance);
         return resolver;
     }
+
+    /// <summary>CR-14：per-app 解析器被容量淘汰时，清理该应用的熔断状态（补齐 CR-02 的淘汰清理缺口）。</summary>
+    private static void OnResolverEvicted(string appKey, IResiliencePolicyResolver? resolver)
+        => CircuitBreakerStateObserver.RemoveByPrefix(appKey + CircuitBreakerStateObserver.AppScopeSeparator);
 
     /// <summary>清空指定应用的缓存（应用被注销/配置变更时调用）。</summary>
     /// <param name="appKey">应用标识。</param>

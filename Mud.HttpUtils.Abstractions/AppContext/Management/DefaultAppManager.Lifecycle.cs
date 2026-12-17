@@ -28,39 +28,7 @@ public partial class DefaultAppManager<TAppContext>
         if (context is not IDisposable disposable)
             return;
 
-        var delay = RetireDelay;
-        if (delay <= TimeSpan.Zero)
-        {
-            DisposeRetired(context.AppKey, disposable);
-            return;
-        }
-
-        _ = Task.Delay(delay).ContinueWith(
-            static (_, state) =>
-            {
-                var (appKey, target) = ((string, IDisposable))state!;
-                DisposeRetired(appKey, target);
-            },
-            (context.AppKey, disposable),
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-    }
-
-    /// <summary>
-    /// 释放并上报失败，不上抛。
-    /// </summary>
-    /// <remarks>释放失败不得把已提交的配置变更表现为失败，异常经诊断委托上报。</remarks>
-    private static void DisposeRetired(string? appKey, IDisposable disposable)
-    {
-        try
-        {
-            disposable.Dispose();
-        }
-        catch (Exception ex)
-        {
-            // Abstractions 层无日志依赖，经可注入委托输出诊断（由 Client 层接线到 ILogger）。
-            AppManagerDiagnostics.ContextDisposeFailed?.Invoke(ex, appKey ?? string.Empty);
-        }
+        // CR-04：把延迟释放的调度交给注入的调度器（容器托管时由 HostedService 统一 flush / 取消）。
+        _retirementScheduler.Schedule(context.AppKey, disposable, RetireDelay);
     }
 }

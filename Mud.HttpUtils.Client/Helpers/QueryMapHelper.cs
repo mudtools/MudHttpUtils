@@ -19,6 +19,9 @@ public static class QueryMapHelper
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PropertyCache = new();
 
+    /// <summary>反射属性缓存容量上限（CR-14）：避免动态程序集 / AOT 反弹类型累积导致无界增长。</summary>
+    private const int PropertyCacheCapacity = 1024;
+
     /// <summary>
     /// 未注入序列化器时的默认实例，确保 JSON 序列化至少使用库默认选项（含 MudHttpJsonContext.Default）。
     /// </summary>
@@ -61,6 +64,10 @@ public static class QueryMapHelper
 
         var serializer = contentSerializer ?? s_defaultSerializer;
         // 过滤索引器属性，避免 prop.GetValue(obj) 因缺少索引实参抛 TargetParameterCountException。
+        // CR-14：达到容量上限时清空（反射缓存可廉价重建，清空后功能正常，仅偶发性能抖动）。
+        if (PropertyCache.Count >= PropertyCacheCapacity)
+            PropertyCache.Clear();
+
         var properties = PropertyCache.GetOrAdd(obj.GetType(), t => t.GetProperties().Where(static p => p.GetIndexParameters().Length == 0).ToArray());
         foreach (var prop in properties)
         {

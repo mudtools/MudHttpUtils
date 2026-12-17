@@ -1320,6 +1320,14 @@ public static class HttpClientServiceCollectionExtensions
         // 注册 URL 验证器（与 AddMudHttpUrlValidator 共用单一注册口径）。
         RegisterDefaultUrlValidator(services);
 
+        // CR-04：应用上下文延迟退役调度器（容器托管路径，可 flush / 取消；纯 ServiceProvider 时回退默认 TaskDelay）。
+        if (!services.Any(d => d.ServiceType == typeof(AppRetirementHostedService)))
+        {
+            services.TryAddSingleton<AppRetirementHostedService>();
+            services.TryAddSingleton<IAppRetirementScheduler>(sp => sp.GetRequiredService<AppRetirementHostedService>());
+            services.AddHostedService(sp => sp.GetRequiredService<AppRetirementHostedService>());
+        }
+
         // 白名单种子按并集写入运行期桶：多次注册互不清空，且幂等。
         if (options.AllowedDomains.Count > 0)
         {
@@ -1548,6 +1556,9 @@ public static class HttpClientServiceCollectionExtensions
         // ITokenCache<T> 的 DI 回退注册（显式注册优先，自动桥接 ITokenStore）。
         services.TryAddTokenCacheStoreFallback();
 
+        // CR-03：注册容器级告警去重闸门（TryAdd 幂等，随容器消亡；避免进程级静态去重导致后续容器漏报）。
+        services.TryAddSingleton<TokenCacheWarningGate>();
+
         // B-1（诊断 B）：同类型重复注册会静默叠加（services.Add 非 TryAdd），登记后由启动期校验告警（EventId 195）。
         if (services.Any(d => d.ServiceType == typeof(TManager)))
             GetOrCreateTokenRegistrationDiagnostics(services).DuplicatedManagerTypes.Add(typeof(TManager));
@@ -1584,10 +1595,7 @@ public static class HttpClientServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>
-    /// 已发出告警的管理器类型（每类型仅告警一次，避免 Scoped / Transient 生命周期下刷屏）。
-    /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, byte> UserTokenCacheWarningsEmitted = new();
+    // CR-03：去重闸门改为容器级私有服务 TokenCacheWarningGate（随容器生命周期消亡，避免多容器漏报）。
 
     /// <summary>
     /// 用户令牌管理器回退到明文缓存时的显式告警。
@@ -1615,7 +1623,9 @@ public static class HttpClientServiceCollectionExtensions
         if (manager is not UserTokenManagerBase userTokenManager || userTokenManager.UsesEncryptedCache)
             return;
 
-        if (!UserTokenCacheWarningsEmitted.TryAdd(manager.GetType(), 0))
+        // CR-03：容器级去重（每容器每类型一次；未注册闸门时退化为每次告警，保证不静默漏报）。
+        var gate = serviceProvider.GetService<TokenCacheWarningGate>();
+        if (gate is not null && !gate.TryMark(manager.GetType()))
             return;
 
         var logger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger(manager.GetType());

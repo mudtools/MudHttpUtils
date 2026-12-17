@@ -26,6 +26,12 @@ public partial class DefaultAppManager<TAppContext> : IAppManager<TAppContext>, 
     private readonly IServiceProvider? _services;
 
     /// <summary>
+    /// CR-04：延迟释放旧上下文的调度器。容器托管路径注入 <c>AppRetirementHostedService</c>（可 flush / 取消）；
+    /// 无 DI 构造回退默认 <see cref="TaskDelayRetirementScheduler"/>，保持既有 <c>Task.Delay</c> 语义。
+    /// </summary>
+    private readonly IAppRetirementScheduler _retirementScheduler;
+
+    /// <summary>
     /// 创建应用管理器（默认存储实现）。
     /// </summary>
     public DefaultAppManager()
@@ -70,6 +76,9 @@ public partial class DefaultAppManager<TAppContext> : IAppManager<TAppContext>, 
         _registry = registry ?? new ConcurrentDictionaryAppRegistry<TAppContext>();
         _services = services;
         _externalLookupProvider = externalLookupProvider;
+        _retirementScheduler =
+            (services?.GetService(typeof(IAppRetirementScheduler)) as IAppRetirementScheduler)
+            ?? new TaskDelayRetirementScheduler();
     }
 
     /// <inheritdoc />

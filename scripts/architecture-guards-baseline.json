@@ -1,5 +1,5 @@
 ﻿{
-    "generatedAt":  "2026-12-17 22:17:21",
+    "generatedAt":  "2026-12-17 23:31:53",
     "staticFields":  {
                          "Mud.HttpUtils.Resilience/RetryGuard.cs":  1,
                          "Mud.HttpUtils.Client/Helpers/HttpClientUtils.cs":  1,
@@ -46,7 +46,7 @@
                          "Mud.HttpUtils.Client/HttpClient/EnhancedHttpClientLogs.cs":  24,
                          "Mud.HttpUtils.Client/TokenManager/Background/TokenRefreshAmbient.cs":  2,
                          "Mud.HttpUtils.Abstractions/TokenManager/Models/SystemClock.cs":  1,
-                         "Mud.HttpUtils.Client/ServiceCollectionExtensions.cs":  3
+                         "Mud.HttpUtils.Client/ServiceCollectionExtensions.cs":  2
                      },
     "conditionalCompilation":  {
                                    "Mud.HttpUtils.Client/TokenManager/Recovery/TokenRecoveryExecutor.Request.cs":  3,
@@ -115,7 +115,7 @@
                                    "Mud.HttpUtils.Resilience/HttpRequestMessageCloner.cs":  4,
                                    "Mud.HttpUtils.Client/Helpers/SsrfStrictModeAllowlistStartupCheck.cs":  1,
                                    "Mud.HttpUtils.Client/Helpers/QueryMapHelper.cs":  2,
-                                   "Mud.HttpUtils.Client/ServiceCollectionExtensions.cs":  36
+                                   "Mud.HttpUtils.Client/ServiceCollectionExtensions.cs":  35
                                },
-    "totalConditionalCompilation":  230
+    "totalConditionalCompilation":  229
 }
