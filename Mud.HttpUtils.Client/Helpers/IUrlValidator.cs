@@ -12,8 +12,13 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 将 <see cref="UrlValidator"/> 静态类的全局状态迁移为可注入的接口，
-/// 支持按应用隔离白名单与配置热更新。
+/// 将 <see cref="UrlValidator"/> 静态类的全局状态以可注入接口暴露（默认实现 <c>DefaultUrlValidator</c>
+/// 仍转发静态门面，进程级策略；DI 化目的是允许宿主替换实现与配置热更新）。
+/// </para>
+/// <para>
+/// <b>能力边界（CR-01/E-4 契约纠偏）</b>：本接口<b>不含</b> appKey 维度，<b>不提供</b>"按应用隔离"的白名单。
+/// 按应用维度的域名白名单由 ADR-003 规划的 <c>IAppScopedUrlValidator</c>（3.4 落地）另行提供；
+/// 在 3.4 之前不要依赖本接口做多应用隔离。
 /// </para>
 /// <para>
 /// <b>注入点（AM2-02）</b>：容器注册本接口后，由 <c>CreateEnhancedClient</c> 回填到

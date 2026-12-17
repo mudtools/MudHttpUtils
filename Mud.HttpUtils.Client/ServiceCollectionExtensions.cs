@@ -1101,8 +1101,23 @@ public static class HttpClientServiceCollectionExtensions
         if (services == null)
             throw new ArgumentNullException(nameof(services));
 
-        services.TryAddSingleton<IUrlValidator, DefaultUrlValidator>();
+        RegisterDefaultUrlValidator(services);
         return services;
+    }
+
+    /// <summary>
+    /// 统一注册默认 <see cref="IUrlValidator"/>（单一注册口径，CR-01）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 此前 <see cref="AddMudHttpUrlValidator"/> 与基础设施装配各有一处
+    /// <c>TryAddSingleton&lt;IUrlValidator, DefaultUrlValidator&gt;()</c>，两处口径可能漂移。
+    /// 现收敛到本 helper，两处均调用；<c>TryAdd</c> 保证幂等且不覆盖宿主已注册的自定义实现。
+    /// </para>
+    /// </remarks>
+    private static void RegisterDefaultUrlValidator(IServiceCollection services)
+    {
+        services.TryAddSingleton<IUrlValidator, DefaultUrlValidator>();
     }
 
     private static HttpClientFactoryEnhancedClient CreateEnhancedClient(IServiceProvider sp, string clientName)
@@ -1417,8 +1432,8 @@ public static class HttpClientServiceCollectionExtensions
         services.TryAddSingleton<EnhancedHttpClientFactoryChangeNotifier>();
 #endif
 
-        // C4-P2：注册 URL 验证器到 DI，支持按应用隔离白名单与配置热更新。
-        services.TryAddSingleton<IUrlValidator, DefaultUrlValidator>();
+        // C4-P2：注册 URL 验证器到 DI（CR-01：与 AddMudHttpUrlValidator 共用单一注册口径）。
+        RegisterDefaultUrlValidator(services);
 
         // 自动配置全局域名白名单（种子值）。
         // G6：由"整体替换"改为**并集**——此前用 ConfigureAllowedDomains（进程级整体替换，并清空运行期桶），

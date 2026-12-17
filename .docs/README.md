@@ -5,6 +5,13 @@
 
 ---
 
+## 本轮（2026-12-17 代码审查：上帝类 / 模块化 / 代码膨胀 / 架构腐化）
+
+| 文档 | 内容 |
+| --- | --- |
+| `2026-12-17-代码审查报告-上帝类与架构腐化.md` | 五维代码审查：上帝类（`DefaultHttpRequestExecutor`/`EnhancedHttpClient`/`ServiceCollectionExtensions`/`TokenStoreBackedTokenCache`/`DefaultAppManager`/`UrlValidator`）、模块化幻象（partial 拆分、DI 壳 `DefaultUrlValidator`、`BoundedAppCache` 未推广、注册状态机三份重复）、无架构意识（15 参执行器构造、12 参 `GetMethodPolicy`、10 参 `FlattenObjectToQueryParams`、5/7 元组分析结果）、代码膨胀（`SendAndDeserializeAsync`/`RecoverFromUnauthorizedAsync`/重复异常翻译/策略构建阶梯）、架构腐化（进程级静态槽、`IServiceCollection` 藏诊断状态、Abstractions 延迟释放后台任务、双执行管线、230 处 `#if`）；含 27 条发现（高 13 / 中 14）与 P0/P1/P2 整改建议 |
+| `2026-12-17-代码审查修复与架构演进方案.md` | 配套修复与演进方案：4 批次（3.2.0 止血与护栏 / 3.3.0 结构内部化行为等价 / 3.4.0 只增不改能力完善 / 4.0.0 打破性清理候选）× 20 张修复卡（CR-01~CR-20），覆盖全部 27 条审查发现；含硬约束（PublicAPI 基线、K10 options 入口、netstandard2.0、AOT 严格、日志/行为特征测试）、公共 API 变更清单、测试门禁、风险回滚、排期（约 77 人日）与待决事项 D1~D6 |
+
 ## 本轮（2026-10-28 多应用管理审查修复）
 
 | 文档 | 内容 |

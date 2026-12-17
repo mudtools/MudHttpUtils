@@ -16,9 +16,13 @@ namespace Mud.HttpUtils;
 /// <typeparam name="TValue">缓存值类型（引用类型；<c>null</c> 表示"已查询但无值"，同样会被缓存）。</typeparam>
 /// <remarks>
 /// <para>
-/// <b>为什么抽成组件</b>：三处 per-app 缓存（弹性策略解析器、per-app HttpClient、懒加载声明）此前各自
-/// 实现"计数 + 上限 + 溢出处理"，语义互不一致：策略解析器溢出时<b>每请求新建</b>（熔断状态归零），
-/// per-app HttpClient 则<b>完全无界</b>。把不变量收敛到一处，三处行为自然一致。
+/// <b>为什么抽成组件</b>：per-app 缓存此前各自实现"计数 + 上限 + 溢出处理"，语义互不一致：
+/// 策略解析器溢出时<b>每请求新建</b>（熔断状态归零），per-app HttpClient 则<b>完全无界</b>。
+/// 把不变量收敛到一处，便于统一治理。
+/// </para>
+/// <para>
+/// <b>接入现状（CR-01/E-4 契约纠偏）</b>：当前<b>仅</b> <c>AppResiliencePolicyResolver</c> 使用本组件；
+/// per-app HttpClient 缓存、懒加载声明等其余缓存的接入见 CR-14，接入前不要认为"三处已统一"。
 /// </para>
 /// <para>
 /// <b>计数不变量</b>（X7 教训）：<c>Add 成功 ⇒ +1</c>、<c>移除成功 ⇒ -1</c>、<c>InvalidateAll ⇒ 置 0</c>。

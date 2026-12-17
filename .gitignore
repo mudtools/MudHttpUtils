@@ -4,6 +4,7 @@
 
 /.vs
 /.docs
+/.security
 /.probe
 /Mud.HttpUtils/obj
 /Mud.HttpUtils/bin
