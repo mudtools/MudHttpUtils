@@ -8,18 +8,12 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌失效判定器：在既有「HTTP 401」识别之外，扩展识别以业务错误码表达令牌失效的平台响应
-/// （如企业微信恒返 HTTP 200 + <c>errcode</c> ∈ {40014, 42001, 42007, 42009, 42011}）。
+/// 令牌失效判定器：在既有「HTTP 401」识别之外，扩展识别以业务错误码表达令牌失效的平台响应。
 /// </summary>
 /// <remarks>
-/// <para>扩展点。经 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 注册后，
-/// 恢复执行器的两处失效判定点（首次响应 / 重试响应）收敛为同一判定语义：
-/// <c>HTTP 401（默认语义，短路在前）|| 判定器判定为失效</c>。</para>
-/// <para>errcode 失效码集合、响应体解析等平台知识全部归属各平台 SDK（如 Mud.Wechat 的
-/// <c>WechatWorkTokenInvalidationDetector</c>），不进入通用框架。</para>
-/// <para>实现必须幂等且无副作用：判定器不得消费 <c>response</c> 的内容流
-/// （调用方拿到的响应必须保持可读），不应抛出异常——除取消外的异常会被恢复执行器
-/// 降级为「未失效」处理并记 Warning。</para>
+/// 经 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 注册后，恢复执行器的两处失效判定点收敛为同一语义：HTTP 401 优先短路，否则交由判定器判定。
+/// 失效码集合、响应体解析等平台知识归属各平台 SDK，不进入通用框架。
+/// 实现须幂等且不消费响应内容流，不抛异常（取消除外），否则会被降级为「未失效」处理并记警告。
 /// </remarks>
 public interface ITokenInvalidationDetector
 {

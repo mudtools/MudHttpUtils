@@ -13,20 +13,9 @@ namespace Mud.HttpUtils.Models;
 /// FormContent 类生成模型，作为增量管道中 transform 阶段的输出。
 /// </summary>
 /// <remarks>
-/// 设计与 <see cref="InterfaceModel"/> 和 <see cref="ClassModel"/> 一致：将
-/// <see cref="ClassDeclarationSyntax"/> 与其对应的
-/// <see cref="GeneratorAttributeSyntaxContext"/>（包含 SemanticModel、Compilation、Attributes）
-/// 打包为一个可比较的单元，并预解析 <see cref="INamedTypeSymbol"/> 避免下游重复调用
-/// <c>SemanticModel.GetDeclaredSymbol</c>。
-/// <para>
-/// 增量缓存策略：<see cref="Fingerprint"/> 为类声明去除琐事后的源文本（<c>SyntaxNode.WithoutTrivia()</c>），
-/// 用于 <see cref="IEquatable{T}"/> 比较。当类源文本（不含注释/空白）未变化时，模型视为相同，
-/// <c>RegisterSourceOutput</c> 不会被触发，从而避免无关文件编辑（如仅注释变更）导致的重复生成。
-/// </para>
-/// <para>
-/// 此设计消除了将 <c>CompilationProvider</c> 纳入管道的反模式：任意源文件编辑都会改变 Compilation，
-/// 旧方案下即使目标类未变也会重新生成。现方案下，仅当被标记的类声明本身发生变化时才会触发生成。
-/// </para>
+/// 将 <see cref="ClassDeclarationSyntax"/> 与其 <see cref="GeneratorAttributeSyntaxContext"/> 打包为可比较单元，
+/// 并预解析 <see cref="INamedTypeSymbol"/> 避免下游重复解析。<see cref="Fingerprint"/> 为类声明去除琐事后的源文本，
+/// 用于相等性比较与增量缓存：源文本未变化即不触发输出，故不把 <c>CompilationProvider</c> 纳入管道。
 /// </remarks>
 [DebuggerDisplay("{Syntax.Identifier.Text} (Fingerprint={Fingerprint?.Length} chars)")]
 internal readonly struct FormContentModel : IEquatable<FormContentModel>

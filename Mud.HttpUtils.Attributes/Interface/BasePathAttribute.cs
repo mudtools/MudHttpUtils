@@ -15,12 +15,7 @@ namespace Mud.HttpUtils.Attributes;
 /// URL 拼装顺序为基地址 + 基础路径 + 方法路径；方法路径以 / 开头时忽略基础路径，为绝对 URL 时忽略前两者。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
-/// [BasePath("api/v1")]
-/// public interface IUserApi
-/// {
-///     [Get("users/{id}")] Task&lt;User&gt; GetUserAsync([Path] int id);
-/// }
+/// [BasePath("api/v1")] Task&lt;User&gt; GetUserAsync([Path] int id);
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class BasePathAttribute : Attribute

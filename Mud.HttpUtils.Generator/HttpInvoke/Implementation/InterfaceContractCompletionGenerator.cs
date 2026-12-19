@@ -15,14 +15,9 @@ namespace Mud.HttpUtils.HttpInvoke.Implementation;
 /// 为生成器未实现的接口成员发射占位实现。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 负责非方法成员（未标注参数特性的属性、索引器、事件），方法成员由 <see cref="MethodGenerator"/> 就地补全。
-/// 签名须与接口一致：按需补齐 static、unsafe 修饰符与 ref 返回形态。
-/// </para>
-/// <para>
-/// 不补位的情形：标注 IgnoreGenerator 的成员、static virtual 成员（接口已有默认实现）、
-/// 使用方已在 partial 实现类手写的同名同参成员，以及继承自基类所实现基接口的成员。
-/// </para>
+/// 负责非方法成员（未标注参数特性的属性、索引器、事件），方法成员由 <see cref="MethodGenerator"/> 就地补全；
+/// 签名须与接口一致（按需补齐 static、unsafe 修饰符与 ref 返回形态）。不补位的情形：标注 IgnoreGenerator 的成员、
+/// static virtual 成员、使用方已在 partial 实现类手写的同名同参成员，以及继承自基类所实现基接口的成员。
 /// </remarks>
 internal class InterfaceContractCompletionGenerator : ICodeFragmentGenerator
 {

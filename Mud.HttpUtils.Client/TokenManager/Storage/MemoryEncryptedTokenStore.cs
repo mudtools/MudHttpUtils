@@ -9,11 +9,7 @@ namespace Mud.HttpUtils;
 /// </remarks>
 /// <example>
 /// <code>
-/// services.AddSingleton&lt;IEncryptionProvider, AesEncryptionProvider&gt;();
-/// services.AddSingleton&lt;IEncryptedTokenStore, MemoryEncryptedTokenStore&gt;();
-/// var store = serviceProvider.GetRequiredService&lt;IEncryptedTokenStore&gt;();
-/// await store.SetAccessTokenAsync("TenantAccessToken", "sensitive_token", 3600);
-/// var token = await store.GetAccessTokenAsync("TenantAccessToken"); // 自动解密返回
+/// services.AddSingleton&lt;IEncryptedTokenStore, MemoryEncryptedTokenStore&gt;(); // 另需注册 IEncryptionProvider
 /// </code>
 /// </example>
 public class MemoryEncryptedTokenStore : MemoryTokenStore, IEncryptedTokenStore

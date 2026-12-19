@@ -15,21 +15,12 @@ using Microsoft.Extensions.Logging;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 应用上下文延迟退役的容器托管调度器（CR-04）。
+/// 应用上下文延迟退役的容器托管调度器。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 以单后台消费循环按到期时间释放旧上下文；<see cref="StopAsync"/> 时立即 flush 全部待释放项并释放剩余上下文，
-/// 避免 fire-and-forget 在容器停机时失控（提前释放或泄漏）。
-/// </para>
-/// <para>
-/// 若容器未托管 Host（纯 <see cref="IServiceProvider"/>，HostedService 从未 <see cref="StartAsync"/>），
-/// <see cref="Schedule"/> 回退 <see cref="TaskDelayRetirementScheduler"/>，保证上下文<b>必然</b>被释放。
-/// </para>
-/// <para>
-/// 不使用 <c>System.Threading.Channels</c>（netstandard2.0 无该包），改以 <see cref="ConcurrentQueue{T}"/> +
-/// <see cref="SemaphoreSlim"/> 实现，零额外依赖。
-/// </para>
+/// 单后台循环按到期时间释放旧上下文；<see cref="StopAsync"/> 时 flush 待释放项并释放剩余上下文，
+/// 避免即发即弃任务在容器停机时提前释放或泄漏。容器未托管 Host 时，
+/// <see cref="Schedule"/> 回退 <see cref="TaskDelayRetirementScheduler"/>，保证上下文必然被释放。
 /// </remarks>
 internal sealed class AppRetirementHostedService : IHostedService, IAppRetirementScheduler, IDisposable
 {

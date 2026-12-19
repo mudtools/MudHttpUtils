@@ -15,7 +15,7 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// <para>
 /// 用于 NDJSON / JSON 数组流式读取，不缓冲整个响应。
-/// 注意：本接口职责为<strong>响应反序列化</strong>（非请求序列化）。
+/// 注意：本接口职责为响应反序列化（非请求序列化）。
 /// </para>
 /// </remarks>
 public interface IStreamingContentSerializer

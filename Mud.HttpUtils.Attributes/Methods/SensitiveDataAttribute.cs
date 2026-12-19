@@ -12,18 +12,11 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注属性为敏感数据，日志输出时掩码处理。
 /// </summary>
 /// <remarks>
-/// 仅对属性生效，标注在其他位置产生编译错误 CS0592。
-/// 生效前提：容器内注册反射式掩码器且脱敏入口使用该掩码器，否则本特性静默无效。
+/// 仅对属性生效，标注在其他位置产生编译错误 CS0592；生效前提是容器内注册反射式掩码器且脱敏入口使用该掩码器，否则静默无效。
 /// AOT 场景下反射元数据可能被裁剪，应改用编译期登记的 DTO 类型，不要依赖本特性。
 /// </remarks>
 /// <example>
-/// public class LoginRequest
-/// {
-///     public string Username { get; set; }
-///
-///     [SensitiveData(MaskMode = SensitiveDataMaskMode.Hide)]
-///     public string Password { get; set; }
-/// }
+/// [SensitiveData(MaskMode = SensitiveDataMaskMode.Hide)]
 /// </example>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
 public sealed class SensitiveDataAttribute : Attribute

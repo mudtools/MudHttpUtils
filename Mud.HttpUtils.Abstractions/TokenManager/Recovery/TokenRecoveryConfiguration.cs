@@ -8,8 +8,7 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// <see cref="TokenRecoveryOptions"/> 的纯 DTO 投影——只含可被配置绑定源生成器
-/// （<c>EnableConfigurationBindingGenerator=true</c>）完整支持的成员（基元 / 字符串 / 枚举）。
+/// <see cref="TokenRecoveryOptions"/> 的纯 DTO 投影 —— 只含可被配置绑定源生成器完整支持的成员（基元 / 字符串 / 枚举）。
 /// </summary>
 /// <remarks>
 /// 与 <see cref="TokenRecoveryOptions"/> 的同名成员默认值一致，经 <see cref="TokenRecoveryOptionsExtensions.Apply"/> 赋值并沿用其校验。委托与判定器成员不在本类型内，属编程式注入面。

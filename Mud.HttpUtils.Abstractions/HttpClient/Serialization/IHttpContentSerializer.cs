@@ -54,7 +54,7 @@ public interface IHttpContentSerializer
     /// <returns>JSON 字符串。</returns>
     /// <remarks>
     /// 非 AOT 路径：使用运行时 <see cref="System.Type"/> 分派，AOT 下需要动态元数据生成。
-    /// AOT 场景请改用 <c>IAotJsonContentSerializer</c> 的 <c>JsonTypeInfo&lt;T&gt;</c> 重载，
+    /// AOT 场景请改用 <see cref="IAotJsonContentSerializer"/> 接收 JsonTypeInfo 的重载，
     /// 或使用泛型重载 <see cref="Serialize{T}(T, object?)"/> 并确保 <paramref name="type"/> 已被
     /// 源生成 <c>JsonSerializerContext</c> 覆盖。
     /// </remarks>

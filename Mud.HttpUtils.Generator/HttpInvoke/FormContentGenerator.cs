@@ -32,16 +32,9 @@ internal class FormContentGenerator : TransitiveCodeGenerator
 
     /// <inheritdoc/>
     /// <remarks>
-    /// 增量管道设计说明：
-    /// 语义数据（SemanticModel、Compilation、AttributeData）由 <see cref="GeneratorAttributeSyntaxContext"/>
-    /// 在 transform 阶段一次性捕获，并打包为 <see cref="FormContentModel"/>。该模型以类声明的源文本作为指纹
-    /// （<see cref="FormContentModel.Fingerprint"/>），通过 <c>WithComparer</c> 进行增量比较。
-    /// 当类源文本未变化时，<c>RegisterSourceOutput</c> 不会被触发，从而避免无关文件编辑
-    /// （如其他类型定义变更）导致的重复生成。
-    /// <para>
-    /// 此设计消除了将 <c>CompilationProvider</c> 纳入管道的反模式：任意源文件编辑都会改变 Compilation，
-    /// 旧方案下即使目标类未变也会重新生成。现方案下，仅当被标记的类声明本身发生变化时才会触发生成。
-    /// </para>
+    /// 语义数据（SemanticModel、Compilation、AttributeData）在 transform 阶段一次性捕获并打包为 <see cref="FormContentModel"/>，
+    /// 该模型以类声明的源文本作为指纹（<see cref="FormContentModel.Fingerprint"/>）做增量比较；
+    /// 类源文本未变化时不触发生成，从而避免把 <c>CompilationProvider</c> 纳入管道后任意源文件编辑导致的重跑。
     /// </remarks>
     public override void Initialize(IncrementalGeneratorInitializationContext context)
     {

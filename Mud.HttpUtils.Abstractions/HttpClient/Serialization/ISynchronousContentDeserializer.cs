@@ -14,7 +14,7 @@ namespace Mud.HttpUtils;
 /// <para>
 /// 用于 <see cref="ApiException"/> 的 <c>TryDeserializeContent</c> / <c>DeserializeContent</c> 等 catch 过滤器场景
 /// （CLR 不允许 await）。与现有 <see cref="IHttpContentSerializer.Deserialize{T}"/> 互补：
-/// 现有方法已支持同步反序列化，本接口作为<strong>能力声明</strong>供运行时检测。
+/// 现有方法已支持同步反序列化，本接口作为能力声明供运行时检测。
 /// </para>
 /// </remarks>
 public interface ISynchronousContentDeserializer

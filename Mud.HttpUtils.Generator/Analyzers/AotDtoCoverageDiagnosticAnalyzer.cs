@@ -17,22 +17,9 @@ namespace Mud.HttpUtils.Analyzers;
 /// 是否被任何 JsonSerializerContext 覆盖。
 /// </summary>
 /// <remarks>
-/// <para>
-/// [Phase2 修复 3.2 / 审查 1.6] 原实现由 <see cref="HttpInvokeClassSourceGenerator"/> 在增量生成管道下游
-/// 调用 <see cref="AotDtoCoverageAnalyzer.Analyze"/> 上报——该调用依赖生成管道重跑才会重算诊断：
-/// 只改 <c>JsonSerializerContext</c>（未改任何接口声明）时，接口模型指纹不变、下游节点命中缓存，
-/// AOT004/AOT005 不会重新计算（陈旧诊断/漏报）。
-/// </para>
-/// <para>
-/// 迁移到 <c>RegisterCompilationAction</c> 后与 AOT006（<see cref="HttpJsonSerializableCoverageAnalyzer"/>）、
-/// AOT007（<see cref="AotXmlRejectionDiagnosticAnalyzer"/>）达成同一架构：诊断随编译变化自然重算，
-/// 且不再占用生成管道时间。诊断 ID / 级别 / 消息 / 位置均不变，仅报告主体由生成器改为分析器。
-/// </para>
-/// <para>
-/// 门控：AOT004/AOT005 需全编译视野（覆盖集合含引用程序集），无法用 SyntaxNode 级门控裁剪，
-/// 采用 <c>RegisterCompilationAction</c>；"本编译单元是否声明了 JsonSerializerContext" 的
-/// 触发门控仍由 <see cref="AotDtoCoverageAnalyzer.Analyze"/> 内部承担，语义不变。
-/// </para>
+/// 采用 <c>RegisterCompilationAction</c>：诊断随编译变化自然重算，且不占用生成管道时间
+/// （诊断 ID / 级别 / 消息 / 位置与生成器实现一致）；AOT004/AOT005 需全编译视野（覆盖集合含引用程序集），
+/// 无法用 SyntaxNode 级门控裁剪。
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class AotDtoCoverageDiagnosticAnalyzer : DiagnosticAnalyzer

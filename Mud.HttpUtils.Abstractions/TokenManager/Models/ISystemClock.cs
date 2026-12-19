@@ -8,19 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 可替换的系统时钟接缝——使令牌过期判定、刷新失败退避、去重窗口等
-/// 时间相关逻辑可被确定性测试（无需 <c>Thread.Sleep</c> / 真实等待）。
+/// 可替换的系统时钟接缝 —— 使令牌过期判定、刷新失败退避、去重窗口等时间相关逻辑可被确定性测试，无需真实等待。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 为何自建而不直接用 <c>System.TimeProvider</c>：<c>TimeProvider</c> 仅 net8.0+ 原生，
-/// 而本库覆盖 <c>netstandard2.0</c> / <c>net6.0</c>；引入 <c>Microsoft.Bcl.TimeProvider</c>
-/// 会新增传递依赖。故以 3 行接口做 TFM 中立兜底，
-/// 语义与 <c>TimeProvider.GetUtcNow()</c> 对齐，未来可无痛迁移。
-/// </para>
-/// <para>
-/// 消费方式：派生 <see cref="TokenManagerBase"/> 并覆写 <c>UtcNow</c>（或在测试中注入假时钟实现）。
-/// </para>
+/// 本库覆盖 netstandard2.0 与 net6.0，而系统 TimeProvider 仅 net8.0 及以上原生，引入兼容包会新增传递依赖，故以三行接口做 TFM 中立兜底。
+/// 消费方式：派生 <see cref="TokenManagerBase"/> 并覆写 UtcNow 属性，或在测试中注入假时钟实现。
 /// </remarks>
 public interface ISystemClock
 {

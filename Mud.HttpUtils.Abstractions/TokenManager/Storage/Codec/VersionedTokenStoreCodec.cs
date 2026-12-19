@@ -119,7 +119,7 @@ public sealed class VersionedTokenStoreCodec : ITokenStoreCodec
     }
 
     /// <summary>
-    /// v2 信封 → 二元组投影（显式已过期态投影为 <c>(null, 0)</c>）。
+    /// v2 信封 → 二元组投影（显式已过期态投影为空令牌与零剩余秒数）。
     /// 供 <see cref="DefaultTokenStoreCodec.Decode"/> 的前缀识别分支复用，避免双份解析逻辑漂移。
     /// </summary>
     /// <param name="encoded">存储字符串（<c>null</c>/非 v2 形态/结构非法均为 <c>null</c>）。</param>

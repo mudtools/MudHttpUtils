@@ -257,7 +257,7 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
                 });
     }
 
-    /// <summary>适配器策略缓存写入（容量上限 + 插入序淘汰，CR-15 统一核心）。</summary>
+    /// <summary>适配器策略缓存写入（容量上限 + 插入序淘汰）。</summary>
     private object GetOrAddPolicy(PolicyCacheKey key, Func<object> factory)
         => GetOrAddCore(_policyCache, _policyCacheOrder, _options.MaxPolicyCacheSize, logFull: true, onEvicted: null, key, factory);
 
@@ -270,8 +270,8 @@ public sealed class PollyResiliencePolicyProvider : IResiliencePolicyProvider
     }
 
     /// <summary>
-    /// 统一的策略缓存写入核心（CR-15）：容量上限 + 插入序 FIFO 软上限淘汰 + 可选淘汰回调，
-    /// 供适配器册与共享策略册共用，消除两套重复实现（行为与原实现等价）。
+    /// 策略缓存写入核心：容量上限 + 插入序 FIFO 软上限淘汰 + 可选淘汰回调，
+    /// 由适配器册与共享策略册共用。
     /// </summary>
     private TValue GetOrAddCore<TValue>(
         ConcurrentDictionary<PolicyCacheKey, TValue> cache,

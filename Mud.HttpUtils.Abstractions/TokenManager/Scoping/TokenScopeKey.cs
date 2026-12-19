@@ -26,7 +26,7 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
         _scopeKey = scopeKey;
     }
 
-    /// <summary>令牌类型标识（与 <c>IMudAppContext.GetTokenManager(tokenType)</c> 注册键同口径）。</summary>
+    /// <summary>令牌类型标识（与应用上下文的令牌管理器注册键同口径）。</summary>
     public string TokenType => _tokenType;
 
     /// <summary>应用归属键；<see cref="ForShared"/> 形态为 null（全租户共享，无应用段）。</summary>
@@ -86,8 +86,8 @@ public readonly struct TokenScopeKey : IEquatable<TokenScopeKey>
     }
 
     /// <summary>
-    /// 编码键形态：输出长度前缀三段式文本（<c>{len}:{tokenType}{len}:{appKey}{len}:{scopeKey}</c>，
-    /// 编码委托 internal <c>CompositeKey</c>，对任一分段内容天然单射）。
+    /// 编码键形态：输出长度前缀三段式文本（三段依次为令牌类型、应用键、归属键）。
+    /// 编码委托内部复合键实现（<c>CompositeKey</c>），对任一分段内容天然单射。
     /// 仅供下游当字典键 / 分布式键用，不进 <see cref="TokenManagerBase"/> 缓存键。
     /// </summary>
     /// <returns>长度前缀编码后的三段式归属键文本。</returns>

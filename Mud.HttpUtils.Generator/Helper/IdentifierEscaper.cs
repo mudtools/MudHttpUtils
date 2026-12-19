@@ -11,23 +11,10 @@ namespace Mud.HttpUtils;
 /// C# 标识符转义帮助类（HttpInvoke 与 Payloads 两引擎共用的单一事实源）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 为什么必需：消费方可以把接口成员 / 参数 / 属性名写成 <c>@class</c> / <c>@event</c> /
-/// <c>@int</c>（XML 载荷与事件域里 <c>event</c>、<c>class</c>、<c>default</c>、<c>string</c>
-/// 都是常见报文字段名），而 <see cref="ISymbol.Name"/> 不含 <c>@</c>（取到的是
-/// <c>"event"</c>）⇒ 直接拼接会产出 <c>public Task&lt;string&gt; class(…)</c>，
-/// 让生成文件报一堆语法错误（实测 CS1001 / CS0825 / CS1519 / CS0102 等）。
-/// </para>
-/// <para>
-/// 使用纪律：凡 <c>ISymbol.Name</c>（方法名 / 参数名 / 属性名 / 局部名拼接）进入生成代码的
-/// 声明位与引用位必须成对转义——漏一类即 CS0103（引用位）或 CS1001（声明位）。
-/// HttpInvoke 命名空间禁止直连 <see cref="SyntaxFacts.GetKeywordKind"/>（必须经本类），
-/// 由 <c>GeneratorSourceContractTests</c> 守护。
-/// </para>
-/// <para>
-/// 上下文关键字不转义：<c>GetKeywordKind</c> 仅对保留字返回非 None；<c>var</c> /
-/// <c>async</c> 等上下文关键字本就可作标识符，无需 <c>@</c>。
-/// </para>
+/// 消费方可以把成员名 / 参数名 / 属性名写成 <c>@class</c> / <c>@event</c>（报文字段常见名），
+/// 而 <see cref="ISymbol.Name"/> 不含 <c>@</c>，直接拼接会产出非法声明位并报语法错误。
+/// 使用纪律：凡 <c>ISymbol.Name</c> 进入生成代码的声明位与引用位必须成对转义（漏一类即语法错误），
+/// HttpInvoke 命名空间禁止直连 <see cref="SyntaxFacts.GetKeywordKind"/>（必须经本类）；上下文关键字不转义。
 /// </remarks>
 internal static class IdentifierEscaper
 {

@@ -8,19 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 下游旧存储值格式的解码探针钩子 —— 供存量格式既非「绝对毫秒戳」也非「相对秒」的下游
-/// （如自带前缀的自定义形态）注入自己的判别逻辑。
+/// 下游旧存储值格式的解码探针钩子 —— 供存量格式既非「绝对毫秒戳」也非「相对秒」的下游注入自己的判别逻辑。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 调用时机：<see cref="MigrationTokenStoreCodec"/> 的内建判别（绝对毫秒戳 / 相对秒）对给定值
-/// 解析失败时才回调本探针（内建优先，钩子兜底）；探针返回 <c>false</c> 时整体判为解析失败（返回 null，不抛异常）。
-/// </para>
-/// <para>
-/// 契约：与 <see cref="ITokenStoreCodec.Decode"/> 同口径 —— 实现对非法格式返回 <c>false</c>
-/// 且不得抛异常；解析出的 <c>expiresInSeconds</c> 语义为剩余有效秒数
-/// （≤ 0 表示无 TTL 信息 / 已过期，由调用方按既有约定处置）。
-/// </para>
+/// 调用时机：<see cref="MigrationTokenStoreCodec"/> 的内建判别对给定值解析失败时才回调本探针（内建优先，钩子兜底）。
+/// 契约：与 <see cref="ITokenStoreCodec.Decode"/> 同口径，对非法格式返回 <c>false</c> 且不得抛异常；解析出的秒数为剩余有效秒数。
 /// </remarks>
 public interface ILegacyFormatProbe
 {

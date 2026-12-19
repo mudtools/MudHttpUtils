@@ -84,7 +84,7 @@ public sealed class AppResiliencePolicyResolver : IAppResiliencePolicyResolver, 
         return resolver;
     }
 
-    /// <summary>CR-14：per-app 解析器被容量淘汰时，清理该应用的熔断状态（补齐 CR-02 的淘汰清理缺口）。</summary>
+    /// <summary>per-app 解析器被容量淘汰时，清理该应用的熔断状态。</summary>
     private static void OnResolverEvicted(string appKey, IResiliencePolicyResolver? resolver)
         => CircuitBreakerStateObserver.RemoveByPrefix(appKey + CircuitBreakerStateObserver.AppScopeSeparator);
 

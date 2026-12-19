@@ -13,15 +13,15 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 语义约定（Unix 时间戳毫秒）：
 /// <list type="bullet">
-/// <item><description><c>IsExpired</c>：<c>expire - threshold &lt;= now</c> 视为已过期（应刷新/清理）。</description></item>
-/// <item><description><c>IsValid</c>：<c>expire - threshold &gt; now</c> 视为可用（可复用缓存）。</description></item>
+/// <item><description><c>IsExpired</c>：过期时刻减去提前量不晚于当前时刻即视为已过期（应刷新/清理）。</description></item>
+/// <item><description><c>IsValid</c>：过期时刻减去提前量晚于当前时刻即视为可用（可复用缓存）。</description></item>
 /// </list>
 /// 二者互为取反，保证"可用于缓存"与"需要刷新/清理"判定在任意实现上严格一致。
 /// </remarks>
 internal static class TokenExpiryPolicy
 {
     /// <summary>
-    /// 判定令牌是否已过期（含提前量）。当 <c>expire - threshold &lt;= now</c> 时为 true。
+    /// 判定令牌是否已过期（含提前量）：过期时刻减去提前量不晚于当前时刻时为 true。
     /// </summary>
     /// <param name="expireMs">令牌过期时间（Unix 时间戳，毫秒）。</param>
     /// <param name="nowMs">当前时间（Unix 时间戳，毫秒）。</param>
@@ -37,7 +37,7 @@ internal static class TokenExpiryPolicy
     }
 
     /// <summary>
-    /// 判定令牌是否仍有效（在提前量之内仍可用）。当 <c>expire - threshold &gt; now</c> 时为 true。
+    /// 判定令牌是否仍有效（在提前量之内仍可用）：过期时刻减去提前量晚于当前时刻时为 true。
     /// </summary>
     /// <param name="expireMs">令牌过期时间（Unix 时间戳，毫秒）。</param>
     /// <param name="nowMs">当前时间（Unix 时间戳，毫秒）。</param>
@@ -47,9 +47,9 @@ internal static class TokenExpiryPolicy
         => !IsExpired(expireMs, nowMs, thresholdSeconds);
 
     /// <summary>
-    /// TTL 感知阈值。对短 TTL 令牌，有效阈值被钳位为 <c>min(configuredThreshold, ttl/2)</c>，
+    /// TTL 感知阈值。对短 TTL 令牌，有效阈值被钳位为配置阈值与 TTL 一半中的较小值，
     /// 避免"提前量过大导致 token 刚签发即被判为需刷新（短 TTL 令牌永不命中缓存）"。
-    /// 当 <paramref name="issuedAtMs"/> 未提供（&lt;= 0）时回退到配置阈值，保持与旧行为一致。
+    /// 当 <paramref name="issuedAtMs"/> 未提供（&lt;= 0）时回退到配置阈值。
     /// </summary>
     /// <param name="issuedAtMs">令牌签发时间（Unix 时间戳，毫秒）。</param>
     /// <param name="expireMs">令牌过期时间（Unix 时间戳，毫秒）。</param>
@@ -69,7 +69,7 @@ internal static class TokenExpiryPolicy
     }
 
     /// <summary>
-    /// TTL 感知的过期判定。当 <c>expire - effectiveThreshold &lt;= now</c> 时为 true。
+    /// TTL 感知的过期判定：过期时刻减去有效提前量不晚于当前时刻时为 true。
     /// </summary>
     /// <param name="issuedAtMs">令牌签发时间（Unix 时间戳，毫秒）。</param>
     /// <param name="expireMs">令牌过期时间（Unix 时间戳，毫秒）。</param>
@@ -86,7 +86,7 @@ internal static class TokenExpiryPolicy
     }
 
     /// <summary>
-    /// TTL 感知的有效性判定。当 <c>expire - effectiveThreshold &gt; now</c> 时为 true。
+    /// TTL 感知的有效性判定：过期时刻减去有效提前量晚于当前时刻时为 true。
     /// </summary>
     /// <param name="issuedAtMs">令牌签发时间（Unix 时间戳，毫秒）。</param>
     /// <param name="expireMs">令牌过期时间（Unix 时间戳，毫秒）。</param>

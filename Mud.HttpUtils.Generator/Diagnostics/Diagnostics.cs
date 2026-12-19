@@ -154,17 +154,9 @@ internal static class Diagnostics
     /// 直达返回类型（<c>HttpResponseMessage</c> / <c>Stream</c>）与 Cache/Resilience 编排组合时报告。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 直达返回绕过 <c>IHttpRequestExecutor</c>，直接调用客户端原始 API
-    /// （<c>SendRawAsync</c> / <c>SendStreamAsync</c>），故 Cache / Retry / CircuitBreaker / Timeout
-    /// 等编排配置**不会生效**。这在语义上是刻意的（用户选择直达返回即表明自管后续逻辑），
-    /// 但"配置静默失效"必须编译期可见 —— 否则用户会误以为 <c>[Cache]</c> 已生效。
-    /// </para>
-    /// <para>
-    /// 级别为 Warning（非 Error）：代码可编译且语义正确，仅编排未按预期参与，不影响既有工程构建。
-    /// 不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/>（用户可通过改返回类型修复，
-    /// 且需要避免连坐抑制分析器诊断，见本文件顶部的标签分层准则）。
-    /// </para>
+    /// 直达返回绕过 <c>IHttpRequestExecutor</c> 直接调用客户端原始 API，故 Cache / Retry / CircuitBreaker / Timeout
+    /// 等编排配置不会生效（语义上刻意如此，但"配置静默失效"必须编译期可见）；级别为 Warning，
+    /// 不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/>（用户可改返回类型修复）。
     /// </remarks>
     public static readonly DiagnosticDescriptor CacheWithDirectReturnTypeWarning = new(
         id: "HTTPCLIENT025",
@@ -175,20 +167,13 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// <c>IAsyncEnumerable&lt;T&gt;</c> 流式方法的生成代码恒传 <c>null</c> JsonTypeInfo
+    /// IAsyncEnumerable&lt;T&gt; 流式方法的生成代码恒传 <c>null</c> JsonTypeInfo
     /// （源生成器不可见消费方的 <c>JsonSerializerContext</c> 类型，无法自动注入）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// JIT 下走反射序列化器，行为正确；Native AOT/裁剪下元素类型 T 若不在任何
-    /// <c>JsonSerializerContext</c> 中，反序列化会返回 <c>default</c> —— 这是静默的失败模式
-    /// （无异常、无日志，流枚举出空/默认元素），故选择 Warning 而非 Info：
-    /// 提示必须默认可见，且允许使用方以 <c>#pragma warning disable MUDGEN301</c> / <c>NoWarn</c> 显式抑制
-    /// （故不加 <c>NotConfigurable</c>）。
-    /// </para>
-    /// <para>
-    /// 报告点定位在方法声明上（与 HTTPCLIENT030/036 同一口径），便于就地 pragma 抑制。
-    /// </para>
+    /// JIT 下行为正确；Native AOT/裁剪下元素类型未被任何 <c>JsonSerializerContext</c> 覆盖时反序列化会静默返回
+    /// <c>default</c>（静默失败模式），故取 Warning 且不加 <c>NotConfigurable</c>（允许 pragma / NoWarn 抑制）；
+    /// 报告点定位在方法声明上，便于就地抑制。
     /// </remarks>
     public static readonly DiagnosticDescriptor AsyncEnumerableAotJsonTypeInfoMissingWarning = new(
         id: DiagnosticIds.AsyncEnumerableAotJsonTypeInfoMissing,
@@ -269,17 +254,9 @@ internal static class Diagnostics
     /// 同一编译含两个及以上接口共存时，提示命名客户端与实现类解析脱节。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 注册端生成 <c>AddMudHttpClient("{Interface}_HttpClient", ...)</c> 命名客户端，但实现类构造函数
-    /// 注入的是类型级 <c>IEnhancedHttpClient</c> / <c>IHttpRequestExecutor</c>（<c>RegisterNamedClient</c>
-    /// 以 <c>TryAddTransient</c> 注册，先注册者胜）。因此各接口的命名客户端与 <c>[HttpClientApi(Timeout)]</c>
-    /// 配置仅在对应名称被注册为默认 <c>IEnhancedHttpClient</c> 时才生效，多接口场景下不按命名隔离。
-    /// </para>
-    /// <para>
-    /// 级别为 Info（非 Error/Warning）：代码可编译且多数单接口场景语义正确，提示语引导阅读 README；
-    /// 仅当同一编译 ≥2 个接口时报告，避免噪音。不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/>
-    /// （用户可通过注册命名客户端为默认实例修复，且需避免连坐抑制分析器诊断，见本文件顶部标签分层准则）。
-    /// </para>
+    /// 注册端生成的命名客户端与实现类构造函数注入的类型级 <c>IEnhancedHttpClient</c> 之间不按命名隔离
+    /// （注册为先注册者胜），故各接口的命名客户端与其超时配置仅在对应名称被注册为默认实例时才生效。
+    /// 级别为 Info，仅当同一编译 ≥2 个接口时报告以避免噪音；不加 <c>NotConfigurable</c>（用户可自行注册默认实例修复）。
     /// </remarks>
     public static readonly DiagnosticDescriptor HttpClientNamedClientBindingMismatch = new(
         id: DiagnosticIds.HttpClientNamedClientBindingMismatch,
@@ -449,15 +426,9 @@ internal static class Diagnostics
     /// 继承模式下派生类使用 <c>new</c> 隐藏基类的应用切换成员（UseApp/BeginScope/UseDefaultApp 等）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 当派生接口使用 TokenManager 模式而基接口使用默认模式（或反过来）时，两级的切换来源不同
-    /// （<c>_tokenManager</c> vs <c>_appManager</c>），生成器必须使用 <c>new</c> 而非 <c>override</c>。
-    /// 这意味着通过基类引用调用切换方法会走基类实现，可能指向错误的应用上下文来源。
-    /// </para>
-    /// <para>
-    /// 级别为 Warning：代码可编译且语义正确（<c>new</c> 是合法的 C# 修饰符），但存在调用路径分叉风险。
-    /// 不加 <see cref="WellKnownDiagnosticTags.NotConfigurable"/>（用户可通过统一两级的 TokenManage 配置修复）。
-    /// </para>
+    /// 两级运行模式不同（TokenManager 与默认模式混合）时切换来源不同（令牌管理器与默认应用管理器），
+    /// 生成器须用 <c>new</c> 而非 <c>override</c>：经基类引用调用会走基类实现，可能指向错误的应用上下文来源。
+    /// 级别为 Warning（<c>new</c> 是合法修饰符，仅存在调用路径分叉风险）；不加 <c>NotConfigurable</c>。
     /// </remarks>
     public static readonly DiagnosticDescriptor AppSwitchMemberHidden = new(
         id: "HTTPCLIENT028",
@@ -486,19 +457,12 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// <c>[FilePath(BufferSize = …)]</c> 超出支持上界，生成器已夹取到上界并提示。
+    /// <c>[FilePath]</c> 的 BufferSize 超出支持上界，生成器已夹取到上界并提示。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// BufferSize 最终用于 <c>new byte[bufferSize]</c>（进度回调路径）与
-    /// <c>new FileStream(…, bufferSize, …)</c> / <c>CopyToAsync(stream, bufferSize)</c>。
-    /// 特性 setter 不会被执行（Roslyn 不实例化 Attribute），运行期无任何拦截点 ⇒
-    /// 生成器是唯一可行的防线。策略为「夹取 + Warning」而非 Error：超大值属非法输入，
-    /// 夹取后语义安全，不必阻断既有构建。
-    /// </para>
-    /// <para>
-    /// <c>&lt;= 0</c> 不报告（回退默认值）。
-    /// </para>
+    /// BufferSize 最终用于分配下载缓冲区与创建文件流；特性 setter 不会被执行（Roslyn 不实例化 Attribute），
+    /// 生成器是唯一可行的防线，故策略为「夹取 + Warning」而非 Error（夹取后语义安全，不必阻断既有构建）。
+    /// 取值 ≤ 0 不在本诊断范围内（回退默认值）。
     /// </remarks>
     public static readonly DiagnosticDescriptor FilePathBufferSizeOutOfRange = new(
         id: "HTTPCLIENT036",
@@ -537,7 +501,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// 方法级 <c>[Token(Disabled = true)]</c>（有效级：方法级 &gt; 接口级）与令牌注入参数同用。
+    /// 方法级 <c>[Token]</c> 的 Disabled 置 true 时（有效级：方法级 &gt; 接口级）与令牌注入参数同用。
     /// 免令牌方法不取令牌、不注入、不参与令牌恢复，<c>TokenType</c>/<c>TokenManagerKey</c>/<c>InjectionMode</c>/
     /// <c>Name</c>/<c>Scopes</c>/<c>Scheme</c>/<c>RequiresUserId</c> 等注入参数一律不写入生成代码 ——
     /// 静默忽略会让「配置以为生效、实际被丢弃」不可见，故以 Warning 提示参数被忽略。
@@ -551,7 +515,7 @@ internal static class Diagnostics
         isEnabledByDefault: true);
 
     /// <summary>
-    /// 参数级 <c>[Token(Disabled = true)]</c>。<c>Disabled</c> 语义是「阻断接口级 <c>[Token]</c> 继承」，
+    /// 参数级 <c>[Token]</c> 的 Disabled 置 true。<c>Disabled</c> 语义是「阻断接口级令牌标注继承」，
     /// 仅在方法级/接口级有意义；参数级 <c>[Token]</c> 是「令牌参数」标记，不涉及继承，
     /// 该设置无意义并被忽略（参数仍按令牌参数语义处理），故告警并指引改到方法级标注。
     /// </summary>
@@ -690,14 +654,10 @@ internal static class Diagnostics
     /// <summary>
     /// AOT007：Native AOT 上下文下使用 XML 序列化。
     /// <para>
-    /// <c>XmlSerializer</c> 构造函数在 .NET 7+ Native AOT 下需要动态代码生成，
-    /// 会在类首次访问时抛 <see cref="System.PlatformNotSupportedException"/>。
+    /// <c>XmlSerializer</c> 构造函数在 .NET 7+ Native AOT 下需要动态代码生成，会在类首次访问时抛 <see cref="System.PlatformNotSupportedException"/>。
     /// </para>
     /// <para>
-    /// 语义说明：AOT007 仅在 AOT 上下文下报告（分析器通过 isAotEnabled 提前 return）。
-    /// 非 AOT 项目（未设置 IsAotCompatible=true 且未设置 PublishAot=true）即使引用了本诊断分析器，
-    /// 也不会收到 AOT007 错误，因此不会阻止非 AOT 项目使用 XML 序列化。这是设计意图，
-    /// 不应被误读为"全局阻止 XML 使用"——XML 路径在 JIT/非 AOT 部署场景仍完全可用。
+    /// 仅 AOT 上下文报告（分析器按 AOT 开关提前返回）：非 AOT 项目即使引用本诊断分析器也不会收到本错误，XML 路径仍完全可用。
     /// </para>
     /// </summary>
     public static readonly DiagnosticDescriptor AotXmlNotSupportedInAot = new(
@@ -712,7 +672,7 @@ internal static class Diagnostics
         helpLinkUri: "https://learn.microsoft.com/dotnet/core/deploying/native-aot");
 
     /// <summary>
-    /// AOT007 降级变体：仅 <c>IsAotCompatible=true</c>（但未发布 Native AOT）时使用。
+    /// AOT007 降级变体：仅启用 AOT 分析器（IsAotCompatible）但未发布 Native AOT 时使用。
     /// 语义：AOT 分析器已启用但运行期未必 AOT —— 降为 Warning，并提示改用 PublishAot/MudAotRuntimeMode 显式声明。
     /// 严格模式（WarningsAsErrors）下仍可升级为 Error，CI 门禁强度由用户掌控。
     /// </summary>
@@ -860,9 +820,8 @@ internal static class Diagnostics
 
     /// <summary>PAYLOAD008：生成物 <c>PayloadFieldMap</c> 与本类（CS0102）或继承链（CS0108）上的同名成员冲突。</summary>
     /// <remarks>
-    /// 扩展范围：除「本类已声明同名成员」（并存 ⇒ <c>CS0102</c>）外，还覆盖
-    /// 「继承链上已有同名成员」——生成物是 <c>public static</c> 成员，会**隐藏**基类同名成员（<c>CS0108</c>），
-    /// 该告警同样会泄漏到消费方构建（<c>TreatWarningsAsErrors</c> 下即失败），且 <c>// &lt;auto-generated/&gt;</c> 不抑制。
+    /// 生成物是 <c>public static</c> 成员：本类已声明同名成员会并存（CS0102），继承链上同名成员会被隐藏（CS0108），
+    /// 该告警同样会泄漏到消费方构建（<c>TreatWarningsAsErrors</c> 下即失败），生成文件头不抑制 CS0108。
     /// </remarks>
     public static readonly DiagnosticDescriptor PayloadHandwrittenMapConflict = new(
         id: DiagnosticIds.PayloadHandwrittenMapConflict,
@@ -874,7 +833,7 @@ internal static class Diagnostics
 
     /// <summary>PAYLOAD009：载荷契约类形态不受支持（非 class / 泛型 / 嵌套 / record / static / abstract / 无公共无参构造 / 继承映射字段）。</summary>
     /// <remarks>
-    /// 生成物恒以 <c>PayloadFieldMap&lt;T&gt;</c>（约束 <c>T : class, new()</c>）构造映射表，
+    /// 生成物恒以 PayloadFieldMap&lt;T&gt; 构造映射表（类型参数约束为引用类型且具公共无参构造函数），
     /// 故 static / abstract / 无公共无参构造函数的类会让生成物无法编译（CS0718 / CS0310）；
     /// 继承链上带 <c>[PayloadField]</c> 的基类则会让继承字段被静默丢弃（生成器只映射本类声明的属性）。
     /// </remarks>

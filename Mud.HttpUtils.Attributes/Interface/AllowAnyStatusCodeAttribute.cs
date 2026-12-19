@@ -11,17 +11,11 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注接口或方法允许任意 HTTP 状态码。
 /// </summary>
 /// <remarks>
-/// 未标注时 4xx/5xx 状态码会抛出异常；标注后返回响应内容而不抛出。
+/// 未标注时 4xx/5xx 状态码会抛出异常；标注后返回响应内容而不抛出。方法级标注覆盖接口级。
 /// 建议配合 <see cref="Mud.HttpUtils.Response{T}"/> 返回类型以同时取得状态码。
-/// 方法级标注覆盖接口级。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
-/// [AllowAnyStatusCode]
-/// public interface IUserApi
-/// {
-///     [Get("/api/users/{id}")] Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
-/// }
+/// [AllowAnyStatusCode] Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class AllowAnyStatusCodeAttribute : Attribute

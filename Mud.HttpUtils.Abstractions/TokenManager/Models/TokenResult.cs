@@ -13,12 +13,6 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 不可变值类型；<see cref="Empty"/> 表示无令牌，<see cref="AccessToken"/> 恒非 null。
 /// </remarks>
-/// <example>
-/// <code>
-/// var result = new TokenResult(accessToken, expireTime);
-/// if (result.IsExpiringSoon()) { /* 需要刷新 */ }
-/// </code>
-/// </example>
 /// <seealso cref="CredentialToken"/>
 /// <seealso cref="ITokenManager"/>
 public readonly struct TokenResult
@@ -97,14 +91,8 @@ public readonly struct TokenResult
     /// 否则返回包含令牌信息的 <see cref="TokenResult"/> 实例。
     /// </returns>
     /// <remarks>
-    /// 此方法提供了一种从 <see cref="CredentialToken"/> 转换为 <see cref="TokenResult"/> 的便捷方式。
+    /// 从 <see cref="CredentialToken"/> 转换为 <see cref="TokenResult"/> 的便捷方式。
     /// </remarks>
-    /// <example>
-    /// <code>
-    /// var credentialToken = new CredentialToken { AccessToken = "token123", Expire = 1234567890, Scope = "read" };
-    /// var result = TokenResult.FromCredentialToken(credentialToken);
-    /// </code>
-    /// </example>
     public static TokenResult FromCredentialToken(CredentialToken token)
     {
         if (token is null || token.AccessToken is null || token.AccessToken.Length == 0)

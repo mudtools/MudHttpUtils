@@ -14,15 +14,12 @@ namespace Mud.HttpUtils;
 /// 提供 HMAC-SHA256 请求签名生成与验证。
 /// </summary>
 /// <remarks>
-/// 签名串为「方法、路径、字典序查询串、Base64 请求体」按换行拼接，启用 <see cref="RequireAntiReplay"/> 时首两行为时间戳与随机数。
-/// 验证使用常量时间比较；nonce 去重与时间窗校验由服务端负责，本类不保存状态。
-/// 实例无状态、线程安全。
+/// 签名串为「方法、路径、字典序查询串、Base64 请求体」按换行拼接，启用 <see cref="RequireAntiReplay"/> 时首两行为时间戳与随机数；
+/// 验证使用常量时间比较，nonce 去重与时间窗校验由服务端负责，本类无状态且线程安全。
 /// </remarks>
 /// <example>
 /// <code>
-/// var provider = new DefaultHmacSignatureProvider();
-/// var signature = await provider.GenerateSignatureAsync(request, secretKey);
-/// var isValid = await provider.VerifySignatureAsync(request, signature, secretKey);
+/// var isValid = await new DefaultHmacSignatureProvider().VerifySignatureAsync(request, signature, secretKey);
 /// </code>
 /// </example>
 public class DefaultHmacSignatureProvider : IHmacSignatureProvider

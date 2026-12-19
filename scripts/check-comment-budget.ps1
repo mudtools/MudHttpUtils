@@ -63,7 +63,7 @@ $script:DefaultPaths = @(
 )
 
 $script:DocLineRegex = [regex]'^\s*///'
-$script:BoldRegex = [regex]'</?b>'
+$script:BoldRegex = [regex]'</?(b|strong)>'
 # 内部追踪号：两段式编号（AM2-18 / M6-HC-12 的第二段 / CR-01 / P3-7）。
 # 排除 ADR-003 这类合法引用，以及 UTF-8、AES-256、SHA-256 等标准术语（否则全仓会在术语上持续误报）。
 $script:CodeNameRegex = [regex]'(?<![A-Za-z0-9_])(?!(?:ADR|UTF|AES|SHA|MD|TLS|HTTP|HMAC|RSA|ECDSA|RS|ES|HS|PS|BCL)-\d)[A-Z][A-Z0-9]{1,5}-[0-9]{1,3}(?![A-Za-z0-9_])'
@@ -76,9 +76,13 @@ $script:RuleText = @{
     C2 = '文档注释使用 <b> 强调'
     C3 = '文档注释含内部追踪号'
     C4 = '文档注释含变更叙事'
-    C5 = '文档块 > 12 行'
+    C5 = '文档正文（不含 param/returns）> 12 行'
     C6 = '文档注释内嵌实现级代码'
 }
+
+# 参数契约行（<param>/<typeparam>/<returns>/<exception>）逐项列举，不计入正文行数：
+# 13 个参数的公开 API 天然需要 13 行，与"注释堆成方案文档"不是同一问题。
+$script:ParamLineRegex = [regex]'^\s*///\s*<(param|typeparam|returns|exception)\b'
 
 # 扫描一段源码行，返回违规项：@{Rule;Line;Text}
 function Get-DocViolation {
@@ -87,12 +91,13 @@ function Get-DocViolation {
     $found = New-Object System.Collections.ArrayList
     $blockStart = 0
     $blockLen = 0
+    $proseLen = 0
 
     $flush = {
-        if ($blockLen -gt 25) {
-            [void]$found.Add([pscustomobject]@{ Rule = 'C1'; Line = $blockStart + 1; Length = $blockLen; Text = '' })
-        } elseif ($blockLen -gt 12) {
-            [void]$found.Add([pscustomobject]@{ Rule = 'C5'; Line = $blockStart + 1; Length = $blockLen; Text = '' })
+        if ($proseLen -gt 25) {
+            [void]$found.Add([pscustomobject]@{ Rule = 'C1'; Line = $blockStart + 1; Length = $proseLen; Text = '' })
+        } elseif ($proseLen -gt 12) {
+            [void]$found.Add([pscustomobject]@{ Rule = 'C5'; Line = $blockStart + 1; Length = $proseLen; Text = '' })
         }
     }
 
@@ -101,6 +106,7 @@ function Get-DocViolation {
         if ($script:DocLineRegex.IsMatch($line)) {
             if ($blockLen -eq 0) { $blockStart = $i }
             $blockLen++
+            if (-not $script:ParamLineRegex.IsMatch($line)) { $proseLen++ }
 
             if ($script:BoldRegex.IsMatch($line)) {
                 [void]$found.Add([pscustomobject]@{ Rule = 'C2'; Line = $i + 1; Length = 0; Text = $line.Trim() })
@@ -111,12 +117,13 @@ function Get-DocViolation {
             if ($script:NarrativeRegex.IsMatch($line)) {
                 [void]$found.Add([pscustomobject]@{ Rule = 'C4'; Line = $i + 1; Length = 0; Text = $line.Trim() })
             }
-            if ($script:InlineCodeRegex.IsMatch($line)) {
+            if ($script:InlineCodeRegex.IsMatch(($line -replace '&(lt|gt|amp|quot|apos);', ''))) {
                 [void]$found.Add([pscustomobject]@{ Rule = 'C6'; Line = $i + 1; Length = 0; Text = $line.Trim() })
             }
         } else {
             if ($blockLen -gt 0) { & $flush }
             $blockLen = 0
+            $proseLen = 0
         }
     }
     if ($blockLen -gt 0) { & $flush }
@@ -135,7 +142,8 @@ if ($SelfTest) {
         '/// 历史勘误触发 C4。',               # 5
         '/// <c>Foo.Bar()</c> 触发 C6。',      # 6
         '/// <c>null</c> 不触发 C6。',         # 7
-        '/// <summary>'                        # 8
+        '/// <c>List&lt;T&gt;</c> 不触发 C6（泛型实体）。', # 8
+        '/// <summary>'                        # 9
     )
     $expectedRules = @('C2', 'C3', 'C4', 'C6')
     $result = Get-DocViolation -Lines $sample
@@ -150,6 +158,12 @@ if ($SelfTest) {
     $short = @('/// <summary>', '/// 五行的干净块。', '/// </summary>', '/// <remarks>', '/// 两行说明。', '/// </remarks>')
     $shortResult = Get-DocViolation -Lines $short
 
+    # 参数契约行不计入正文：13 个 param 的公开 API 不应被判为超长
+    $paramHeavy = @('/// <summary>', '/// 说明。', '/// </summary>')
+    for ($i = 0; $i -lt 15; $i++) { $paramHeavy += ('/// <param name="p' + $i + '">值。</param>') }
+    $paramHeavy += @('public void M() { }')
+    $paramResult = Get-DocViolation -Lines $paramHeavy
+
     $ok = $true
     foreach ($rule in $expectedRules) {
         if ($actualRules -notcontains $rule) { Write-Host "SELFTEST FAIL: 期望 $rule 未命中"; $ok = $false }
@@ -159,6 +173,7 @@ if ($SelfTest) {
     if ($c3Lines -contains 5) { Write-Host 'SELFTEST FAIL: UTF-8 / AES-256 被误判为追踪号'; $ok = $false }
     if ($longRules -ne @('C1')) { Write-Host "SELFTEST FAIL: 26 行块期望仅 C1，实际 $($longRules -join ',')"; $ok = $false }
     if ($shortResult.Count -ne 0) { Write-Host "SELFTEST FAIL: 干净样例误报 $($shortResult.Count) 条"; $ok = $false }
+    if ($paramResult.Count -ne 0) { Write-Host "SELFTEST FAIL: 15 个 param 的块被误报为超长（$($paramResult.Count) 条）"; $ok = $false }
 
     if ($ok) { Write-Host 'SELFTEST PASS: 规则正/负样例均符合预期'; exit 0 }
     exit 1

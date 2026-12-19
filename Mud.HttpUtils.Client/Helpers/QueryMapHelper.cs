@@ -19,7 +19,7 @@ public static class QueryMapHelper
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PropertyCache = new();
 
-    /// <summary>反射属性缓存容量上限（CR-14）：避免动态程序集 / AOT 反弹类型累积导致无界增长。</summary>
+    /// <summary>反射属性缓存容量上限：避免动态程序集 / AOT 反弹类型累积导致无界增长。</summary>
     private const int PropertyCacheCapacity = 1024;
 
     /// <summary>

@@ -13,18 +13,9 @@ namespace Mud.HttpUtils.HttpInvoke.Implementation;
 /// 契约占位实现的共用支持：诊断报告、用户手写实现的探测、unsafe 上下文判定。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 占位成员在运行期调用会抛 <see cref="System.NotSupportedException"/>。
-/// 因此「发射占位实现」必须有编译期诊断陪跑，否则会把原本的编译期错误
-/// （CS0535）降级为运行期故障 —— 这是本缺陷修复过程中刻意避免的安全退化。
-/// </para>
-/// <para>
-/// 调用约定：每次真正发射占位实现时都必须调用 <see cref="ReportUnsupportedMember"/>，
-/// 即使该成员上已有更具体的诊断（MUD001/MUD002/HTTPCLIENT004/005/008/009/017）。
-/// 两害相权取其轻：多报一条同源诊断，优于占位实现完全静默 ——
-/// 因为更具体的诊断可能是分析器诊断，而实测「生成器报出 Error + NotConfigurable 诊断时，
-/// 本次编译的分析器诊断整体不再呈现」，届时占位实现将没有任何提示。
-/// </para>
+/// 占位成员在运行期调用会抛 <see cref="System.NotSupportedException"/>，故每次发射占位实现都必须同步调用
+/// <see cref="ReportUnsupportedMember"/>（即使该成员已有更具体的诊断）：多报一条同源诊断优于静默，
+/// 因为生成器报出 Error 级 NotConfigurable 诊断时，本次编译的分析器诊断可能整体不再呈现。
 /// </remarks>
 internal static class ContractPlaceholder
 {

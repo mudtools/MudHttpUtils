@@ -274,7 +274,7 @@ internal class MethodAnalysisResult
     public IReadOnlyList<string> TokenDisabledIgnoredParameters { get; set; } = [];
 
     /// <summary>
-    /// 参数级 <c>[Token(Disabled = true)]</c> 的参数名列表（HTTPCLIENT040 的消息实参来源）。
+    /// 参数级 <c>[Token]</c>（Disabled 置 true）的参数名列表（HTTPCLIENT040 的消息实参来源）。
     /// 参数级设置无意义并被忽略（参数仍按令牌参数语义处理），仅用于诊断上报。
     /// </summary>
     public IReadOnlyList<string> ParameterTokenDisabledNames { get; set; } = [];

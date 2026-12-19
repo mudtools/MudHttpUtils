@@ -79,7 +79,7 @@ public class ConcurrentDictionaryTokenCache<T> : ITokenCache<T> where T : class
 
     /// <inheritdoc />
     /// <remarks>
-    /// 本实现不支持过期策略与驱逐回调，行为等同 <see cref="Set(string, T)"/>；收到此类参数时仅输出一次性调试诊断，需要过期语义请改用 <c>MemoryCacheTokenCache&lt;T&gt;</c>。
+    /// 本实现不支持过期策略与驱逐回调，行为等同 <see cref="Set(string, T)"/>；收到此类参数时仅输出一次性调试诊断，需要过期语义请改用 MemoryCacheTokenCache 泛型实现。
     /// </remarks>
     public void Set(string key, T? value, TimeSpan? absoluteExpirationRelativeToNow, TimeSpan? slidingExpiration, Action<string>? postEvictionCallback = null)
     {

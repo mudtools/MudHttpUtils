@@ -13,12 +13,6 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 实现可从配置、环境变量或密钥管理服务读取，须线程安全。密钥不得硬编码，应经 HTTPS 传输并定期轮换；缺失密钥时抛异常而非返回空值。
 /// </remarks>
-/// <example>
-/// <code>
-/// var apiKey = await apiKeyProvider.GetApiKeyAsync("PaymentService");
-/// httpClient.DefaultRequestHeaders.Add("X-API-Key", apiKey);
-/// </code>
-/// </example>
 /// <seealso cref="ISecretProvider"/>
 /// <seealso cref="IHmacSignatureProvider"/>
 public interface IApiKeyProvider

@@ -11,18 +11,8 @@ namespace Mud.HttpUtils;
 /// 定义整合 JSON、XML 与加密能力的增强型 HTTP 客户端。
 /// </summary>
 /// <remarks>
-/// 组合 <see cref="IBaseHttpClient"/>、<see cref="IJsonHttpClient"/>、<see cref="IXmlHttpClient"/> 与 <see cref="IEncryptableHttpClient"/> 的全部能力。实例通常由 DI 容器注入，线程安全性由具体实现约定。
+/// 组合 <see cref="IBaseHttpClient"/>、<see cref="IJsonHttpClient"/>、<see cref="IXmlHttpClient"/> 与 <see cref="IEncryptableHttpClient"/> 的能力。实例通常由 DI 容器注入，线程安全性由具体实现约定。
 /// </remarks>
-/// <example>
-/// <code>
-/// public sealed class OrderService
-/// {
-///     private readonly IEnhancedHttpClient _httpClient;
-///     public OrderService(IEnhancedHttpClient httpClient) => _httpClient = httpClient;
-///     public Task&lt;Order?&gt; GetOrderAsync(int id) => _httpClient.GetAsync&lt;Order&gt;($"/api/orders/{id}");
-/// }
-/// </code>
-/// </example>
 /// <seealso cref="IBaseHttpClient"/>
 /// <seealso cref="IJsonHttpClient"/>
 /// <seealso cref="IXmlHttpClient"/>

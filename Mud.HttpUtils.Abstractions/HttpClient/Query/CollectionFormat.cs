@@ -11,37 +11,37 @@ namespace Mud.HttpUtils;
 /// 集合参数的 URL 序列化格式。
 /// </summary>
 /// <remarks>
-/// 定义集合类型参数（如 <c>List&lt;T&gt;</c>、<c>T[]</c>）在 URL 查询参数或 form-urlencoded 中的序列化方式。
+/// 定义集合类型参数（列表、数组）在 URL 查询参数或 form-urlencoded 中的序列化方式。
 /// </remarks>
 public enum CollectionFormat
 {
     /// <summary>
-    /// 每个元素单独作为一个参数（推荐）。如 <c>?ids=1&amp;ids=2&amp;ids=3</c>。
+    /// 每个元素单独作为一个参数（推荐），形如 ids=1&amp;ids=2&amp;ids=3。
     /// </summary>
     Multi,
 
     /// <summary>
-    /// 逗号分隔。如 <c>?ids=1,2,3</c>。
+    /// 逗号分隔，形如 ids=1,2,3。
     /// </summary>
     Comma,
 
     /// <summary>
-    /// 分号分隔。如 <c>?ids=1;2;3</c>。
+    /// 分号分隔，形如 ids=1;2;3。
     /// </summary>
     Semicolon,
 
     /// <summary>
-    /// 空格分隔。如 <c>?ids=1%202%203</c>。
+    /// 空格分隔（百分号编码为 %20），形如 ids=1%202%203。
     /// </summary>
     Space,
 
     /// <summary>
-    /// 制表符分隔。如 <c>?ids=1%092%093</c>。
+    /// 制表符分隔（百分号编码为 %09），形如 ids=1%092%093。
     /// </summary>
     Tsv,
 
     /// <summary>
-    /// 管道分隔。如 <c>?ids=1|2|3</c>。
+    /// 管道分隔，形如 ids=1|2|3。
     /// </summary>
     Pipes,
 }

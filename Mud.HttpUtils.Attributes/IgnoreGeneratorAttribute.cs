@@ -11,18 +11,11 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注接口或方法跳过源代码生成。
 /// </summary>
 /// <remarks>
-/// 方法级：不生成该方法实现，同接口其他方法照常生成。
-/// 接口级：生成器完全不介入该接口（不生成实现、注册与诊断），需由使用方自行实现并注册。
+/// 方法级：不生成该方法实现，同接口其他方法照常生成；接口级：生成器完全不介入（不生成实现、注册与诊断），需由使用方自行实现并注册。
 /// 仅可用于接口与方法，标注在其他成员上产生编译错误 CS0592。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
-/// public interface IUserApi
-/// {
-///     [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
-///
-///     [IgnoreGenerator] Task&lt;User&gt; GetCustomUserAsync(int id);
-/// }
+/// [IgnoreGenerator] Task&lt;User&gt; GetCustomUserAsync(int id);
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class IgnoreGeneratorAttribute : Attribute

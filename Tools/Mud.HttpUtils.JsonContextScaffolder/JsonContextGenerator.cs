@@ -616,14 +616,9 @@ public class JsonContextGenerator
     /// 递归收集需要纳入 JSON 源生成的类型。
     /// </summary>
     /// <remarks>
-    /// 处理规则：
-    /// <list type="bullet">
-    ///   <item>框架类型（System.* 命名空间、基元类型）跳过自身，但递归处理其类型参数</item>
-    ///   <item>闭合泛型（如 <c>FeishuApiResult&lt;X&gt;</c>）始终注册，并递归处理类型参数</item>
-    ///   <item>开放泛型定义跳过（无法直接注册）</item>
-    ///   <item>非泛型类型：仅当来自当前程序集且未标注 <c>[HttpJsonSerializable]</c> 时注册</item>
-    ///   <item><see cref="Nullable{T}"/> 自动解包内层类型</item>
-    /// </list>
+    /// 框架类型跳过自身但递归其类型参数；闭合泛型始终注册并递归参数；开放泛型定义跳过；
+    /// 非泛型类型仅在来自当前程序集且未标注 <c>HttpJsonSerializable</c> 时注册；
+    /// <see cref="Nullable{T}"/> 会解包内层类型。
     /// </remarks>
     /// <param name="type">待收集的类型符号。</param>
     /// <param name="result">收集结果集合（可为数组型根，故元素为 <see cref="ITypeSymbol"/>）。</param>

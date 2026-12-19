@@ -19,21 +19,9 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// 每轮循环读取一次 <see cref="IOptionsMonitor{T}"/> 当前值，运行期修改的间隔与失败策略在下一轮生效。
-/// 刷新失败时按 <see cref="TokenRefreshBackgroundOptions.StopOnError"/> 与
-/// <see cref="TokenRefreshBackgroundOptions.MaxConsecutiveFailures"/> 决定继续重试或记录 Critical 后停止本服务（宿主继续运行）。
-/// 停止后 <see cref="IsStopped"/> 为 true，可经 <see cref="RestartAsync"/> 恢复。
+/// 刷新失败时按 <see cref="TokenRefreshBackgroundOptions.StopOnError"/> 与 <see cref="TokenRefreshBackgroundOptions.MaxConsecutiveFailures"/>
+/// 决定继续重试或记录 Critical 后停止本服务（宿主继续运行）；停止后 <see cref="IsStopped"/> 为 true，可经 <see cref="RestartAsync"/> 恢复。
 /// </remarks>
-/// <example>
-/// <code>
-/// builder.Services.AddTokenRefreshBackgroundService(options =>
-/// {
-/// options.Enabled = true;
-/// options.RefreshIntervalSeconds = 300;
-/// options.RetryDelaySeconds = 30;
-/// options.StopOnError = false;
-/// });
-/// </code>
-/// </example>
 /// <seealso cref="BackgroundService"/>
 /// <seealso cref="ITokenManager"/>
 /// <seealso cref="TokenRefreshBackgroundOptions"/>

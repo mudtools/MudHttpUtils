@@ -15,13 +15,7 @@ namespace Mud.HttpUtils;
 /// </remarks>
 /// <example>
 /// <code>
-/// {
-/// "MudHttpClients": {
-/// "DefaultClientName": "Default",
-/// "AllowedDomains": [ "api.example.com" ],
-/// "Clients": { "Default": { "BaseAddress": "https://api.example.com", "TimeoutSeconds": 30 } }
-/// }
-/// }
+/// "MudHttpClients": { "DefaultClientName": "Default", "AllowedDomains": [ "api.example.com" ] }
 /// </code>
 /// </example>
 public class MudHttpClientApplicationOptions
@@ -76,11 +70,7 @@ public class MudHttpClientApplicationOptions
     /// </remarks>
     /// <example>
     /// <code>
-    /// {
-    /// "MudHttpClients": {
-    /// "ResponseCache": { "MaxCacheSize": 5000, "CleanupIntervalSeconds": 30 }
-    /// }
-    /// }
+    /// "MudHttpClients": { "ResponseCache": { "MaxCacheSize": 5000, "CleanupIntervalSeconds": 30 } }
     /// </code>
     /// </example>
     public ResponseCacheOptions ResponseCache { get; set; } = new();

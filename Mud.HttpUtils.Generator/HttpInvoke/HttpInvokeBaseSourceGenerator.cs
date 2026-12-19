@@ -56,14 +56,9 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     /// </summary>
     /// <param name="context">初始化上下文。</param>
     /// <remarks>
-    /// <para>
     /// 语义数据在 transform 阶段一次捕获并打包为 <see cref="InterfaceModel"/>，以接口源文本指纹做增量比较，
-    /// 接口未变化时不触发输出。管道含逐接口与全局两个注册点：前者供单接口产物，后者供需要全量视野的产物；
-    /// 子类未重写某注册点即不产生该侧产物。
-    /// </para>
-    /// <para>
+    /// 接口未变化时不触发输出。管道含逐接口与全局两个注册点；子类未重写某注册点即不产生该侧产物。
     /// 约束：指纹未变时语义模型可能来自上一次编译，依赖的其它文件语义变化需强制重新生成才会生效。
-    /// </para>
     /// </remarks>
     public override void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -146,7 +141,7 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     /// <param name="generationSalt">增量失效信号。仅用于强制重生成，不参与生成内容。</param>
     /// <remarks>
     /// 默认空实现：仅产出全局产物（如 DI 注册扩展方法）的生成器无需重写本方法。
-    /// 重写本方法的生成器应<strong>只</strong>产出与该接口一一对应的源文件，
+    /// 重写本方法的生成器应只产出与该接口一一对应的源文件，
     /// 否则会把可缓存粒度重新拉回「全量」（退化为 Phase3 修复前的行为）。
     /// </remarks>
     protected virtual void ExecuteInterfaceGenerator(
@@ -167,7 +162,7 @@ internal abstract class HttpInvokeBaseSourceGenerator : TransitiveCodeGenerator
     /// <param name="generationSalt">增量失效信号。仅用于强制重生成，不参与生成内容。</param>
     /// <remarks>
     /// 默认空实现：仅产出逐接口产物的生成器无需重写本方法。
-    /// 注意本注册点的输入是 <c>Collect()</c> 后的整份数组，任一接口变化都会重跑——
+    /// 注意本注册点的输入是 <c>Collect</c> 后的整份数组，任一接口变化都会重跑——
     /// 只应把「必须全局视野」的内容放在这里。
     /// </remarks>
     protected virtual void ExecuteGenerator(

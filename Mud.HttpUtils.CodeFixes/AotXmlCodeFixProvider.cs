@@ -17,16 +17,11 @@ namespace Mud.HttpUtils.CodeFixes;
 
 
 /// <summary>
-/// 为 AOT007 诊断提供自动修复。
-/// <para>
-/// AOT007 在 Native AOT 上下文下报告 XML 序列化不被支持。诊断有两种定位形态
-/// （见 <c>AotXmlRejectionAnalyzer</c> 的"诊断定位契约"）：
-/// </para>
+/// 为 AOT007 诊断提供自动修复：Native AOT 上下文不支持 XML 序列化，本修复改为 JSON。
+/// <para>诊断有两种定位形态（见 <c>AotXmlRejectionAnalyzer</c>）：</para>
 /// <list type="number">
-/// <item>特性级：XML 判定来源于 <c>[SerializationMethod(SerializationMethod.Xml)]</c> →
-/// 将 <c>SerializationMethod.Xml</c> 替换为 <c>SerializationMethod.Json</c>。</item>
-/// <item>方法级：XML 来源于响应/Body 的 content-type（无特性）→ 在方法上补写
-/// <c>[SerializationMethod(SerializationMethod.Json)]</c> 显式声明 JSON。</item>
+/// <item>特性级：<c>SerializationMethod</c> 的实参由 XML 改为 JSON。</item>
+/// <item>方法级：XML 来源于响应或 Body 的 content-type（无特性），则在方法上补写 <c>SerializationMethod</c> 特性显式声明 JSON。</item>
 /// </list>
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AotXmlCodeFixProvider))]

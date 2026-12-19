@@ -13,13 +13,12 @@ namespace Mud.HttpUtils;
 /// 提供 per-app 上下文工厂的取用辅助。
 /// </summary>
 /// <remarks>
-/// 供 per-app 惰性工厂内解析 DI scope 与命名 HttpClient；只负责创建与解析，不负责释放 ——
-/// <see cref="IServiceScope"/> 由上下文自身在其生命周期结束时释放。无状态且线程安全。
+/// 供 per-app 惰性工厂内解析 DI scope 与命名 HttpClient；只负责创建与解析，不负责释放，
+/// <see cref="IServiceScope"/> 由上下文自身释放。无状态且线程安全。
 /// </remarks>
 /// <example>
 /// <code>
-/// appManager.RegisterLazy("app-a", sp =>
-/// new MyAppContext(sp.CreateAppScope(), sp.GetRequiredNamedClient("userApi")));
+/// appManager.RegisterLazy("app-a", sp => new MyAppContext(sp.CreateAppScope(), sp.GetRequiredNamedClient("userApi")));
 /// </code>
 /// </example>
 public static class AppContextFactoryExtensions

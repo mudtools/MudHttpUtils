@@ -20,15 +20,10 @@ namespace Mud.HttpUtils.Models.Payloads;
 /// 载荷契约模型构建器：把「带 <c>[PayloadContract]</c> 的类」语义化为 <see cref="PayloadContractModel"/>。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 全部语义解析（转换器方法查找、返回值可赋值性、形态推断）均在此完成，使用
-/// <see cref="GeneratorAttributeSyntaxContext.SemanticModel"/>（及其 <c>Compilation</c>）——
-/// 而不把 <c>CompilationProvider</c> 引入增量管线（避免编译级粒度重执行）。
-/// </para>
-/// <para>
-/// 异常纪律：本类的解析路径均为「符号为空即返回诊断」的显式分支，
-/// 不做防御性 null 断言；任何未预期异常由生成器执行体的 try/catch 兜底为 <c>PAYLOAD001</c>。
-/// </para>
+/// 全部语义解析（转换器方法查找、返回值可赋值性、形态推断）均在此完成，只使用
+/// <see cref="GeneratorAttributeSyntaxContext.SemanticModel"/> 及其 <c>Compilation</c>，
+/// 不把 <c>CompilationProvider</c> 引入增量管线（避免编译级粒度重执行）。
+/// 解析路径均为「符号为空即返回诊断」的显式分支，未预期异常由生成器执行体兜底为 PAYLOAD001。
 /// </remarks>
 internal static class PayloadContractModelBuilder
 {
@@ -941,20 +936,12 @@ internal static class PayloadContractModelBuilder
     }
 
     /// <summary>
-    /// 渲染 <c>(IPayloadContractAccessor)TInner.PayloadFieldMap</c> 强转实参（v2.5 / G-ADR-17）。
+    /// 渲染强转实参：把内层映射表强转为 <c>IPayloadContractAccessor</c>（非泛型桥）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 强转的**静态成员访问**必须用 <see cref="SymbolDisplayFormat.FullyQualifiedFormat"/>（不含可空标注）：
-    /// 内层类型经泛型实参渲染（<c>GeneratedTypeFormat</c>）会带 <c>?</c>，而 <c>global::NS.Foo?.PayloadFieldMap</c>
-    /// 会被解析为条件访问（语法错误）——静态成员访问不区分可空标注（标注非类型同一性的一部分），
-    /// 丢弃 <c>?</c> 恰好正确。泛型实参侧仍用 <c>GeneratedTypeFormat</c>（G-ADR-16）。
-    /// </para>
-    /// <para>
-    /// 显式接口间强转的依据：<c>PayloadFieldMap&lt;T&gt;</c> 同时实现 <c>IPayloadFieldMap&lt;T&gt;</c>（生成成员的
-    /// 声明类型）与 <c>IPayloadContractAccessor</c>（非泛型桥，F2）——与消费方注册入口的取值语义同源。
-    /// 内层「手写映射 + 特性并存」会被 <c>PAYLOAD008</c> 编译期拦截，不存在带病进入运行期强转的路径。
-    /// </para>
+    /// 静态成员访问必须用 <see cref="SymbolDisplayFormat.FullyQualifiedFormat"/>（不含可空标注）：保留 <c>?</c> 会被解析为
+    /// 条件访问（语法错误），而标注非类型同一性的一部分，丢弃恰好正确；泛型实参侧仍用带可空标注的格式。
+    /// 依据：映射表类型同时实现泛型映射接口与 <c>IPayloadContractAccessor</c>；手写映射并存由 PAYLOAD008 编译期拦截。
     /// </remarks>
     private static void AppendContractAccessorCast(System.Text.StringBuilder call, ITypeSymbol innerType)
     {
@@ -967,9 +954,8 @@ internal static class PayloadContractModelBuilder
     /// 收集结构匹配的契约方法候选（名称 + <c>static</c> + 形参个数 + 泛型元数）。
     /// </summary>
     /// <remarks>
-    /// 返回全部候选而非首个：同名重载并存时（<c>Delimited&lt;T&gt;(string, char)</c> 与
-    /// <c>Delimited&lt;T&gt;(PayloadNode?, char)</c>），<c>GetMembers</c> 的顺序不保证契约签名在前，
-    /// 取首个会误报 <c>PAYLOAD004</c>（实测）。形参类型由调用方用 <see cref="HasContractParameterTypes"/> 筛选。
+    /// 返回全部候选而非首个：同名重载并存时（以字符串 / 载荷节点为首参的两种形态），<c>GetMembers</c> 的顺序不保证契约签名在前，
+    /// 取首个会误报 <c>PAYLOAD004</c>。形参类型由调用方用 <see cref="HasContractParameterTypes"/> 筛选。
     /// </remarks>
     private static ImmutableArray<IMethodSymbol> FindContractMethods(
         INamedTypeSymbol converterType,
@@ -1000,18 +986,9 @@ internal static class PayloadContractModelBuilder
     /// 契约方法的首参是否带可空标注（<c>PayloadNode?</c> / <c>string?</c>）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 生成物交给转换器的是可能为 null 的值：辅助方法路径传形参 <c>n</c>（声明类型
-    /// <c>PayloadNode?</c>，如元素缺失即为 <see langword="null"/>），<c>Method</c> 路径传 <c>n?.Value</c>
-    /// （<c>string?</c>）。若首参被标注为非可空（<c>NullableAnnotation.NotAnnotated</c>），
-    /// <c>Nullable=enable</c> 的消费工程会在生成文件里收到 <c>CS8604</c>
-    /// （可能传入 null 引用实参；<c>// &lt;auto-generated/&gt;</c> 不抑制该告警，
-    /// <c>TreatWarningsAsErrors</c> 下即构建失败）⇒ 与 G-同源，改为生成期拦截。
-    /// </para>
-    /// <para>
-    /// 未标注（oblivious）仍接受：<c>NullableAnnotation.None</c> 只在 nullable 未启用的声明处出现，
-    /// 此时生成文件同样处于 oblivious 上下文、不会有该告警；若强行要求 <c>?</c> 反而会给消费方引入 <c>CS8632</c>。
-    /// </para>
+    /// 生成物交给转换器的是可能为 null 的值（辅助方法路径传形参 <c>n</c>，<c>Method</c> 路径传 <c>n?.Value</c>）：
+    /// 若首参被标注为非可空，nullable 启用的消费工程会在生成文件里收到 CS8604（生成文件头不抑制该告警，
+    /// 严格模式下即构建失败），故改为生成期拦截；oblivious 声明仍接受（强行要求标注反而会引入 CS8632）。
     /// </remarks>
     private static bool HasNullableNodeParameter(IMethodSymbol method) =>
         method.Parameters.Length > 0
@@ -1042,11 +1019,9 @@ internal static class PayloadContractModelBuilder
     /// 转换器契约方法的形参类型是否与 §5.4 的签名表一致。
     /// </summary>
     /// <remarks>
-    /// <c>Text</c>/<c>Number&lt;T&gt;</c>/<c>Flag&lt;T&gt;</c>：<c>(PayloadNode?)</c>；
-    /// <c>Delimited&lt;T&gt;</c>：<c>(PayloadNode?, char)</c>；<c>Items&lt;T&gt;</c>：<c>(PayloadNode?, string)</c>；
-    /// <c>ItemsWithAttributes&lt;TItem&gt;</c>：<c>(PayloadNode?, string, string, string)</c>；
-    /// <c>Object&lt;TSingle&gt;</c>（v2.5）：<c>(PayloadNode?, IPayloadContractAccessor)</c>；
-    /// <c>ItemsObject&lt;TItem&gt;</c>（v2.5）：<c>(PayloadNode?, string, IPayloadContractAccessor)</c>。
+    /// 形参类型须与转换器契约的签名表一致：所有形态首参为可空载荷节点；<c>Delimited</c> 次参为字符，
+    /// <c>Items</c> 次参为字符串，<c>ItemsWithAttributes</c> 再追加两个字符串；
+    /// <c>Object</c> / <c>ItemsObject</c> 末参为契约访问器。
     /// </remarks>
     private static bool HasContractParameterTypes(IMethodSymbol method, string helperName)
     {
@@ -1093,16 +1068,9 @@ internal static class PayloadContractModelBuilder
     /// 校验「泛型类型实参是否满足契约方法的类型参数约束」。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 为什么需要：<see cref="IMethodSymbol.Construct(ITypeSymbol[])"/> 不校验约束——
-    /// 约束违约时会返回一个「看似可用」的构造方法，生成物里的调用则在消费方编译期报
-    /// <c>CS0315</c>/<c>CS0314</c>（错误指向生成文件，可读性极差）。
-    /// </para>
-    /// <para>
-    /// 覆盖范围：<c>struct</c> / <c>class</c> / <c>unmanaged</c> / <c>new()</c> 与
-    /// <see cref="ITypeParameterSymbol.ConstraintTypes"/>（逐项按隐式转换判定）。
-    /// 约束项本身是类型参数（<c>where T : U</c>）时跳过 —— 该情形在「载荷类非泛型」的前提下不可达。
-    /// </para>
+    /// 必须显式校验：<see cref="IMethodSymbol.Construct(ITypeSymbol[])"/> 不校验约束，违约时会返回「看似可用」的构造方法，
+    /// 生成物里的调用则在消费方编译期报 CS0315/CS0314（错误指向生成文件，可读性极差）。
+    /// 覆盖结构体 / 类 / 非托管 / 默认构造约束与类型约束（逐项按隐式转换判定）；约束项本身是类型参数时跳过（载荷类非泛型前提下不可达）。
     /// </remarks>
     private static bool AreTypeArgumentsSatisfied(
         IMethodSymbol method,
@@ -1169,7 +1137,7 @@ internal static class PayloadContractModelBuilder
     private static bool IsNonNullableValueType(ITypeSymbol type) =>
         type.IsValueType && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
 
-    /// <summary>类型实参是否具备 <c>new()</c> 约束所需的条件（具体类 + 公共无参构造函数）。</summary>
+    /// <summary>类型实参是否具备默认构造约束所需的条件（具体类 + 公共无参构造函数）。</summary>
     private static bool HasAccessibleParameterlessConstructor(ITypeSymbol type)
     {
         // 值类型（含 T?）恒满足 new()：结构体总有可用的默认构造函数
@@ -1327,7 +1295,7 @@ internal static class PayloadContractModelBuilder
         return null;
     }
 
-    /// <summary>类型是否具备可供 <c>new T()</c> 使用的公共无参构造函数（含隐式默认构造）。</summary>
+    /// <summary>类型是否具备可供默认构造表达式使用的公共无参构造函数（含隐式默认构造）。</summary>
     private static bool HasPublicParameterlessConstructor(INamedTypeSymbol typeSymbol)
     {
         foreach (var constructor in typeSymbol.InstanceConstructors)
@@ -1343,9 +1311,8 @@ internal static class PayloadContractModelBuilder
     /// 查找继承链上（不含自身）首个声明了 <c>[PayloadField]</c> 成员的类型。
     /// </summary>
     /// <remarks>
-    /// <c>[PayloadField]</c> 的 <c>Inherited = false</c> 且 <c>INamedTypeSymbol.GetMembers()</c> 只返回
-    /// 本类声明的成员 ⇒ 基类上的映射声明不会被收集；若不拦截，消费方会拿到「少几个字段」的映射表
-    /// 而编译完全通过（静默丢字段）。故此处 fail-fast。
+    /// 字段特性的继承开关为关闭，且成员枚举只返回本类声明的成员，故基类上的映射声明不会被收集；
+    /// 若不拦截，消费方会拿到「少几个字段」的映射表而编译完全通过（静默丢字段）。故此处 fail-fast。
     /// </remarks>
     private static INamedTypeSymbol? FindBaseTypeWithMappedFields(INamedTypeSymbol typeSymbol)
     {
@@ -1423,15 +1390,9 @@ internal static class PayloadContractModelBuilder
     /// 类型是否标注了 <c>[PayloadContract]</c>（嵌套递归 Bind 的内层判定，G-ADR-17）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 按 <see cref="ContractAttributeMetadataName"/> 元数据名匹配（复用 <see cref="IsAttribute"/>，
-    /// 无需 <c>Compilation</c>）；特性为 <c>sealed</c>，不存在派生类型漏判。
-    /// </para>
-    /// <para>
-    /// 只判标注、不验证 <c>PayloadFieldMap</c> 成员存在（G-ADR-17b）：<c>Transform</c> 阶段的语义模型
-    /// 看不到任何生成源（含同工程其它契约刚生成的成员），验证不可实现；生成源加入最终编译后交叉引用可解析，
-    /// 成员缺失由消费方编译期 <c>CS0117</c> 暴露（触发面：内层契约自身构建失败 / 内层生成器被禁用）。
-    /// </para>
+    /// 按 <see cref="ContractAttributeMetadataName"/> 元数据名匹配（复用 <see cref="IsAttribute"/>，无需 <c>Compilation</c>）；
+    /// 特性为 <c>sealed</c>，不存在派生类型漏判。只判标注、不验证映射成员存在：transform 阶段的语义模型看不到任何生成源，
+    /// 验证不可实现；生成源加入最终编译后交叉引用可解析，成员缺失由消费方编译期 CS0117 暴露。
     /// </remarks>
     private static bool IsPayloadContractType(ITypeSymbol type)
     {

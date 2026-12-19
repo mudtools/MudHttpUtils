@@ -14,12 +14,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注后该接口所有方法的请求都附带给定查询参数，可重复标注。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
 /// [InterfaceQuery("api_version", "2.0")]
-/// public interface IUserApi
-/// {
-///     [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
-/// }
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = true)]
 public sealed class InterfaceQueryAttribute : Attribute

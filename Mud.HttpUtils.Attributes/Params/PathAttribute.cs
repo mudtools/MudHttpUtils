@@ -14,11 +14,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 值替换请求 URI 中的同名占位符；名称、格式化字符串与 URL 编码可配置。
 /// </remarks>
 /// <example>
-/// [Get("/api/users/{id}")]
 /// Task&lt;User&gt; GetUserAsync([Path] int id);
-///
-/// [Get("/api/reports/{reportDate}")]
-/// Task&lt;Report&gt; GetReportAsync([Path(FormatString = "yyyy-MM-dd")] DateTime date);
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false)]
 public sealed class PathAttribute : Attribute

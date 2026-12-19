@@ -75,16 +75,10 @@ public class TokenRecoveryOptions
     /// <summary>
     /// 401 恢复重试可缓冲的请求体最大字节数，默认 1MB（1 * 1024 * 1024）。
     /// <para>
-    /// 三态体处理模型（D1 修订）：
-    /// <list type="bullet">
-    /// <item>无体（<c>Content == null</c>）：正常发送 + 正常恢复。</item>
-    /// <item>可缓冲（<c>0 &lt; limit</c> 且读取未超限）：首次发送用缓冲回填的 <see cref="System.Net.Http.ByteArrayContent"/>（可重放），401 后用同一份字节重试。</item>
-    /// <item>不可缓冲（超限 / <c>limit == 0</c>）：原样发送原内容（不做任何预读改写），401 后返回真实 401 响应，记 <c>TokenRecoveryBodyNotRecoverable</c> 事件。</item>
-    /// </list>
+    /// 三态体处理模型：无体按正常流程发送与恢复；可缓冲者首次发送即用缓冲回填的可重放内容、401 后用同一份字节重试；不可缓冲者原样发送，401 后返回真实响应并记录不可恢复事件。
     /// </para>
     /// <para>
-    /// 设为 <c>0</c> 表示流式优先模式：不缓冲请求体、不进行 401 重试，但请求正常发送。
-    /// 适用于超大上传场景，避免内存峰值。
+    /// 设为 <c>0</c> 表示流式优先模式：不缓冲请求体、不进行 401 重试，但请求正常发送，适用于超大上传场景以降低内存峰值。
     /// </para>
     /// <para>
     /// 内存代价：并发体缓冲峰值 = 并发数 × min(体大小, limit)。默认 1MB × 100 并发 = 100MB 瞬时分配。
@@ -105,7 +99,7 @@ public class TokenRecoveryOptions
     /// <para>"不缓冲"由 <see cref="MaxCachedRequestBodyBytes"/> = 0 表达（该值下本属性无实际作用）。</para>
     /// <para>
     /// 枚举/引用类型属性不参与 <c>IConfiguration</c> 绑定的既有约定保持不变 ——
-    /// 本属性通过编程式配置设置（<c>services.Configure&lt;TokenRecoveryOptions&gt;(o =&gt; ...)</c>）。
+    /// 本属性通过编程式配置设置（在选项配置委托中赋值）。
     /// </para>
     /// </remarks>
     public RequestBodyBufferingMode BufferingMode { get; set; } = RequestBodyBufferingMode.Auto;
@@ -153,17 +147,10 @@ public class TokenRecoveryOptions
     /// <summary>
     /// 令牌失效判定器（可选，默认 null）。
     /// <para>
-    /// 注册后，恢复执行器在「HTTP 401」默认语义之外，按判定器识别以业务错误码表达令牌失效的
-    /// 平台响应（如企业微信恒返 HTTP 200 + <c>errcode</c> ∈ {40014, 42001, 42007, 42009, 42011}），
-    /// 识别为失效即进入与 401 一致的「失效缓存令牌 → 刷新 → 重试」链路。
+    /// 注册后，恢复执行器在「HTTP 401」之外按判定器识别以业务错误码表达令牌失效的平台响应，识别为失效即走「失效缓存令牌 → 刷新 → 重试」链路。
     /// </para>
     /// <para>
-    /// 本属性为编程式注入（委托与接口实例不可经配置绑定），通常在命名客户端或全局注册的 <c>PostConfigure</c> 中赋值。为 null 时仅按 HTTP 401 判定失效。
-    /// </para>
-    /// <para>
-    /// 多产品线共存请优先使用 <see cref="AdditionalTokenInvalidationDetectors"/>：
-    /// 本属性为单槽，多个产品线各自在 <c>PostConfigure</c> 赋值会互相覆盖（后者胜），
-    /// 导致某一产品线的恢复静默失效。
+    /// 编程式注入，为 null 时仅按 HTTP 401 判定；单槽语义下多处赋值会互相覆盖，多产品线请改用 <see cref="AdditionalTokenInvalidationDetectors"/>。
     /// </para>
     /// </summary>
     public ITokenInvalidationDetector? TokenInvalidationDetector { get; set; }
@@ -173,21 +160,8 @@ public class TokenRecoveryOptions
     /// <see cref="TokenInvalidationDetector"/> 为并集语义，任一命中即判定为失效）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 只读集合属性，多产品线各自 <c>Add</c> 时互不覆盖。
-    /// </para>
-    /// <para>
-    /// 求值顺序固定为「先 <see cref="TokenInvalidationDetector"/>（若存在），再按本集合的 Add 顺序」，
-    /// 短路返回首个判定为失效者；<see cref="ITokenInvalidationDetector.ShouldInspect"/> 为 <c>false</c> 者跳过
-    /// （响应体捕获仅在首个需要检查的判定器处发生一次）。
-    /// </para>
-    /// <para>
-    /// 本集合为编程式注入，请在 <c>Configure</c> 或 <c>PostConfigure</c> 中 <c>Add</c>。集合为空且单槽为 null 时仅按 HTTP 401 判定失效。
-    /// </para>
-    /// <para>
-    /// 需要组合多个判定器为一个实例（例如经 DI 单例统一注册）时，可用
-    /// <see cref="CompositeTokenInvalidationDetector"/> 包装后赋给 <see cref="TokenInvalidationDetector"/>。
-    /// </para>
+    /// 只读集合属性，多产品线各自追加时互不覆盖；求值顺序为单槽判定器优先、再按集合追加顺序，短路返回首个判定为失效者。
+    /// 请在选项配置或后置配置中追加；集合为空且单槽为 null 时仅按 HTTP 401 判定失效。
     /// </remarks>
     public IList<ITokenInvalidationDetector> AdditionalTokenInvalidationDetectors { get; }
         = new List<ITokenInvalidationDetector>();
@@ -196,8 +170,7 @@ public class TokenRecoveryOptions
     /// 判定器检查响应时可捕获的响应体最大字节数，默认 4096（4KB）。
     /// <para>
     /// 仅当响应声明 Content-Length 且 ≤ 本上限时才会读流捕获（读毕以等价可读内容替换原内容，
-    /// 调用方无感）；声明超限 / 未知长度（chunked）/ 空体一律不读流，此时判定器收到
-    /// <c>body = null</c>，应回退到仅凭状态码判定。
+    /// 调用方无感）；声明超限 / 未知长度（chunked）/ 空体一律不读流，此时判定器收到的响应体为 null，应回退到仅凭状态码判定。
     /// </para>
     /// <para>
     /// 与 <see cref="MaxCachedRequestBodyBytes"/>（请求体三态模型）正交，两者独立配置。

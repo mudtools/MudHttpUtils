@@ -14,14 +14,9 @@ namespace Mud.HttpUtils.Models;
 /// 增量管道 transform 阶段输出的接口模型。
 /// </summary>
 /// <remarks>
-/// <para>
 /// 打包声明语法、语义上下文与已解析符号，避免下游重复解析；<see cref="Fingerprint"/> 由接口源文本、
 /// 继承的基接口列表与关键特性取值组成，用于相等性比较与增量缓存。
-/// </para>
-/// <para>
-/// 已知约束：基接口仅在自身声明变更时影响指纹，基接口内部新增方法、或所引用类型的实现变更不会触发重新生成，
-/// 生成的代码只依赖类型名称，不依赖其内部结构。
-/// </para>
+/// 已知约束：基接口仅在自身声明变更时影响指纹，其内部新增方法或所引用类型的实现变更不触发重新生成。
 /// </remarks>
 [DebuggerDisplay("{Syntax.Identifier.Text} (Fingerprint={Fingerprint?.Length} chars)")]
 internal readonly struct InterfaceModel : IEquatable<InterfaceModel>

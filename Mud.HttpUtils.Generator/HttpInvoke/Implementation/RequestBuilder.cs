@@ -140,7 +140,7 @@ internal class RequestBuilder
     /// <summary>
     /// 获取路径参数的占位符名称。
     /// <para>单一事实源：HTTPCLIENT013 占位符判定与生成阶段的替换使用同一名称解析，
-    /// 避免 <c>[Path(Name = "userId")] int id</c> 被校验侧误判为占位符缺失。</para>
+    /// 避免 <c>[Path]</c> 参数名与占位符名经 Name 解耦后仍被校验侧误判为占位符缺失。</para>
     /// </summary>
     private static string GetPathParameterName(ParameterAttributeInfo pathAttr, string paramName)
     {
@@ -176,7 +176,7 @@ internal class RequestBuilder
         => text.Replace("{", "{{").Replace("}", "}}");
 
     /// <summary>
-    /// 大小写不敏感替换：URL 模板 <c>{id}</c> 与 <c>[Path]</c> 参数 <c>Id</c> 应视为同一占位符。
+    /// 大小写不敏感替换：URL 模板中的占位符与 <c>[Path]</c> 参数名应视为同一占位符。
     /// 生成阶段统一改用本方法，避免「校验阶段 OrdinalIgnoreCase、生成阶段 Ordinal」的语义分叉。
     /// URL 模板规模很小（单条路径），此处以清晰为优先。
     /// 检索键为转义形态（{{id}}），直接对转义后的模板 sb 操作。
@@ -549,7 +549,7 @@ internal class RequestBuilder
     /// 生成 URL 编码的表单参数（用于 [Form] 特性）
     /// </summary>
     /// <remarks>
-    /// [设计说明] 此路径与 <c>FormField&lt;TBody&gt;</c> 描述符模式功能等价，
+    /// [设计说明] 此路径与 FormField&lt;TBody&gt; 描述符模式功能等价，
     /// 但采用直接属性访问代码（AOT 安全）。FormField&lt;TBody&gt; 类型作为可选描述符存在，
     /// 供未来统一序列化入口使用。当前保留直接属性访问以避免不必要的间接层。
     /// </remarks>
@@ -596,13 +596,9 @@ internal class RequestBuilder
     /// 生成 URL 编码的 Body 参数（用于 [SerializationMethod(FormUrlEncoded)] + [Body]）
     /// </summary>
     /// <remarks>
-    /// AOT 改造（Task 2）：原实现使用运行时反射 <c>GetType().GetProperties()</c> 枚举属性，
-    /// 在 Native AOT 裁剪后属性元数据丢失导致表单体为空。现改为编译期枚举属性并发射静态属性访问，
-    /// 彻底消除反射依赖。若 <see cref="ParameterInfo.TypeSymbol"/> 不可用（如测试模拟场景），
-    /// 则回退到原始反射路径并保留 IL2072 压制。
-    /// [设计说明] 此路径与 FormField&lt;TBody&gt; 描述符模式功能等价，
-    /// 但采用编译期属性枚举代码（AOT 安全）。FormField&lt;TBody&gt; 类型作为可选描述符存在，
-    /// 供未来统一序列化入口使用。当前保留编译期属性枚举以避免不必要的间接层。
+    /// AOT 约束：不得用运行时反射枚举属性（裁剪后元数据丢失，表单体为空），需改为编译期枚举属性并发射静态属性访问；
+    /// 仅当 <see cref="ParameterInfo.TypeSymbol"/> 不可用（如测试模拟场景）时才回退原始反射路径并压制 IL2072。
+    /// [设计说明] 此路径与 FormField&lt;TBody&gt; 描述符模式功能等价，但采用编译期属性枚举代码（AOT 安全）。
     /// </remarks>
     private void GenerateUrlEncodedBodyParameter(StringBuilder codeBuilder, ParameterInfo bodyParam)
     {
@@ -852,8 +848,8 @@ internal class RequestBuilder
     }
 
     /// <summary>
-    /// 发射「构造 <see cref="System.Net.Http.HttpContent"/> + 加入 multipart」的**受保护形态**
-    /// （与 的带 ContentType 分支同构）：局部变量 → try → Add → catch → 仅异常路径 <c>Dispose()</c> → <c>throw</c>。
+    /// 发射「构造 <see cref="System.Net.Http.HttpContent"/> + 加入 multipart」的受保护形态：
+    /// 局部变量 → try → Add → catch → 仅异常路径释放 → 重新抛出。
     /// </summary>
     /// <param name="codeBuilder">代码缓冲区。</param>
     /// <param name="indent">当前语句缩进（站点缩进分 12/16 空格两类，故必须传入）。</param>
@@ -862,15 +858,9 @@ internal class RequestBuilder
     /// <param name="fieldName">multipart 的 name（已由调用方转义）。</param>
     /// <param name="fileName">multipart 的 fileName；<c>null</c> 时不发射该实参。</param>
     /// <remarks>
-    /// <para>
-    /// 为何需要：<c>MultipartFormDataContent.Add</c> 会对 name/fileName 做头部校验，
-    /// 非法值（含 CR/LF、<c>"</c>、空白）会抛 <c>FormatException</c>/<c>ArgumentException</c>，
-    /// 且抛出点在 <c>base.Add(content)</c> 之前 ⇒ 刚构造的 <c>HttpContent</c> 未移交给 multipart。
-    /// </para>
-    /// <para>
-    /// 副作用（有意为之）：对 <c>StreamContent</c> 而言 <c>Dispose()</c> 会**关闭调用方传入的流**。
-    /// 带 ContentType 的 分支早已是此语义，本方法仅消除分支间不一致；此时请求构造已失败、不会再发送。
-    /// </para>
+    /// <c>MultipartFormDataContent</c> 的 Add 会对 name/fileName 做头部校验，非法值（含 CR/LF、引号、空白）抛异常，
+    /// 且抛出点早于内容移交，故须在异常路径释放刚构造的 <c>HttpContent</c>。副作用（有意为之）：
+    /// 对 <c>StreamContent</c> 而言释放会关闭调用方传入的流；此时请求构造已失败、不会再发送。
     /// </remarks>
     private static void EmitAddContent(StringBuilder codeBuilder, string indent, string contentExpr,
         string contentVar, string fieldName, string? fileName)
@@ -1256,18 +1246,9 @@ internal class RequestBuilder
     /// 归一化 XML 序列化器的类型实参：**全域**剥离可空引用标注。
     /// </summary>
     /// <remarks>
-    /// <para>两类消费点都必须走本方法：</para>
-    /// <list type="number">
-    /// <item>字段名（<c>_xmlSerializer_Ns_User?</c> 含 <c>?</c> 不是合法标识符）；</item>
-    /// <item><c>typeof</c> 实参（C# 不允许 typeof 承载可空引用标注）。</item>
-    /// </list>
-    /// <para>
-    /// 必须全域而非仅剥尾部：<c>TypeSymbolHelper.GetTypeFullName</c> 的显示格式含
-    /// <c>IncludeNullableReferenceTypeModifier</c>，<c>List&lt;User?&gt;</c> / <c>User?[]</c>
-    /// 等中缀形态同样会进入 <see cref="GeneratorContext.XmlResponseTypes"/>。
-    /// 可空值类型（<c>int?</c>）的 <c>?</c> 一并剥离——XmlSerializer 以非可空形态序列化，
-    /// 装箱值语义不变（<c>new XmlSerializer(typeof(int?))</c> 运行期本就不抛）。
-    /// </para>
+    /// 两类消费点都必须走本方法：字段名（<c>?</c> 不是合法标识符）与 <c>typeof</c> 实参（C# 不允许 typeof 承载可空引用标注）。
+    /// 必须全域而非仅剥尾部：类型显示格式含可空引用标注，泛型实参与数组的中缀形态同样会进入
+    /// <see cref="GeneratorContext.XmlResponseTypes"/>。可空值类型的标注一并剥离——XmlSerializer 以非可空形态序列化，装箱值语义不变。
     /// </remarks>
     internal static string NormalizeXmlSerializerType(string xmlType)
         => xmlType.IndexOf('?') >= 0 ? xmlType.Replace("?", string.Empty) : xmlType;

@@ -16,10 +16,6 @@ namespace Mud.HttpUtils.Attributes;
 /// </remarks>
 /// <example>
 /// [HttpClientApi(HttpClient = "UserApi", Timeout = 30)]
-/// public interface IUserApi
-/// {
-///     [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
-/// }
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class HttpClientApiAttribute : Attribute

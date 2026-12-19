@@ -14,23 +14,11 @@ namespace Mud.HttpUtils;
 /// <c>NoWarn</c>（整体静音，不可审计）升级为"可声明、可审计、默认仍报"的配置开关。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 支持的两种声明方式（任一命中即豁免）：
-/// <list type="bullet">
-/// <item>MSBuild 属性（经 <c>build_property.*</c> 通道传入分析器）：
-/// <c>&lt;MudHttpSuppressQueryTokenInjection&gt;true&lt;/MudHttpSuppressQueryTokenInjection&gt;</c>、
-/// <c>&lt;MudHttpSuppressTokenManagerKeyInference&gt;true&lt;/…&gt;</c>。</item>
-/// <item>.editorconfig 键（可按目录粒度生效）：
-/// <c>mud_suppress_query_token_injection = true</c>、
-/// <c>mud_suppress_token_manager_key_inference = true</c>。</item>
-/// </list>
-/// 取值 <c>true</c> / <c>allow</c> / <c>1</c>（大小写不敏感）视为豁免；其余视为未开启。
-/// </para>
-/// <para>
-/// 设计约束（不得违反）：豁免必须显式声明，且不改变默认行为——
-/// 未声明时诊断照常报出（"默认仍报 Warning"是安全告警的底线）。
-/// 成员级豁免请优先使用 <c>[Token(Justification = "…")]</c>（理由随代码可审计）。
-/// </para>
+/// 声明方式二选一：MSBuild 属性（MudHttpSuppressQueryTokenInjection / MudHttpSuppressTokenManagerKeyInference，
+/// 经 build_property 通道传入）或 .editorconfig 键（mud_suppress_query_token_injection /
+/// mud_suppress_token_manager_key_inference，可按目录粒度生效）；取值 true / allow / 1 视为豁免。
+/// 豁免必须显式声明且不改变默认行为：未声明时诊断照常报出（"默认仍报 Warning"是安全告警的底线）；
+/// 成员级豁免请优先使用 <c>[Token]</c> 的 Justification 命名参数（理由随代码可审计）。
 /// </remarks>
 public static class MudHttpAnalyzerConfig
 {
@@ -38,9 +26,8 @@ public static class MudHttpAnalyzerConfig
     /// MSBuild 属性名：豁免 MUD005（Query/Path 令牌注入）。
     /// </summary>
     /// <remarks>
-    /// 必须在 <c>build/Mud.HttpUtils.Generator.props</c> 注册为 <c>CompilerVisibleProperty</c>
-    /// （已注册），否则 MSBuild 属性不会进入 <c>build_property.*</c> 通道、开关静默失效。
-    /// 判定代码使用字面量键（见 <see cref="IsSuppressed"/> 的备注）。
+    /// 必须在 <c>build/Mud.HttpUtils.Generator.props</c> 注册为 <c>CompilerVisibleProperty</c>，
+    /// 否则 MSBuild 属性不会进入 <c>build_property.*</c> 通道、开关静默失效。
     /// </remarks>
     public const string QueryTokenInjectionMsBuildProperty = "MudHttpSuppressQueryTokenInjection";
 
@@ -61,7 +48,7 @@ public static class MudHttpAnalyzerConfig
     /// </summary>
     /// <param name="globalOptions">全局分析器配置（<c>context.Options.AnalyzerConfigOptionsProvider.GlobalOptions</c>）。</param>
     /// <param name="treeOptions">
-    /// 语法树粒度配置（<c>GetOptions(node.SyntaxTree)</c>）；仅 .editorconfig 键需要它 ——
+    /// 语法树粒度配置（按语法树读取 .editorconfig 选项）；仅 .editorconfig 键需要它 ——
     /// 普通 <c>.editorconfig</c> 的键不会出现在 <c>GlobalOptions</c> 中（后者只含 <c>.globalconfig</c>
     /// 与 <c>build_property.*</c>），传入 null 时退化为只认 MSBuild 属性（调用方若可拿到语法树应传入）。
     /// </param>

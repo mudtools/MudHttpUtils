@@ -11,16 +11,8 @@ namespace Mud.HttpUtils;
 /// 令牌管理器接口，提供获取访问令牌的基本功能。
 /// </summary>
 /// <remarks>
-/// 推荐 DI 生命周期：Singleton。
-/// <para>
-/// <see cref="ITokenManager"/> 的实现类内部维护令牌缓存和并发锁（如 <see cref="TokenManagerBase"/> 使用 SemaphoreSlim），
-/// 应注册为 Singleton 以确保全局共享缓存，避免重复刷新令牌。如果注册为 Scoped 或 Transient，
-/// 每个请求将持有独立的缓存实例，导致并发安全机制失效和冗余的令牌刷新请求。
-/// </para>
-/// <para>
-/// 实现类通常持有 <see cref="System.Threading.SemaphoreSlim"/>、<see cref="System.Threading.Timer"/> 等资源，
-/// 因此继承 <see cref="IDisposable"/>。使用者应在适当时机调用 <see cref="IDisposable.Dispose"/> 释放资源。
-/// </para>
+/// 推荐 DI 生命周期：Singleton —— 实现类内部维护令牌缓存与并发锁，注册为 Scoped 或 Transient 会使并发安全机制失效并产生冗余刷新。
+/// 实现类持有 <see cref="System.Threading.SemaphoreSlim"/>、<see cref="System.Threading.Timer"/> 等资源，因此继承 <see cref="IDisposable"/>，使用者应适时释放。
 /// </remarks>
 public interface ITokenManager : IDisposable
 {

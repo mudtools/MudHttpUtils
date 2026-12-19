@@ -164,18 +164,9 @@ internal static class TypeDetectionHelper
     /// <param name="elementType">提取的元素类型（如果匹配）</param>
     /// <returns>是否为 IAsyncEnumerable{T} 类型</returns>
     /// <remarks>
-    /// <para>
-    /// 不得用于"生成器能力判定"（能力门禁）：生产路径的 <c>IAsyncEnumerable&lt;T&gt;</c> 判定已统一由
-    /// <c>ReturnTypeSupport.IsAsyncEnumerable</c>（按符号名 + 元数）承担。
-    /// </para>
-    /// <para>
-    /// 历史缺陷即由此产生：本方法用正则匹配 <c>^IAsyncEnumerable&lt;…&gt;$</c>，而它接收的
-    /// <c>TypeSymbolHelper.GetTypeFullName</c> 返回值是限定名
-    /// （<c>System.Collections.Generic.IAsyncEnumerable&lt;T&gt;</c>），正则永不命中 →
-    /// 生成器的流式分支成为死代码，生成结果退化为「非 async 方法体内含 await」→ <c>CS4032</c>。
-    /// 凡"生成器是否支持某返回类型"的判断，一律走 <c>ReturnTypeSupport</c>。
-    /// </para>
-    /// <para>保留本方法是因为其有独立单测（纯字符串解析语义），勿在能力判定中复用。</para>
+    /// 不得用于"生成器能力判定"（能力门禁）：生产路径的流式返回判定已统一由 <c>ReturnTypeSupport.IsAsyncEnumerable</c>
+    /// （按符号名 + 元数）承担——本方法按正则匹配类型名字符串，而它接收的是完全限定名（含泛型实参），
+    /// 正则永不命中，误用会让流式分支成为死代码。凡"生成器是否支持某返回类型"的判断，一律走 <c>ReturnTypeSupport</c>。
     /// </remarks>
     public static bool IsAsyncEnumerableType(string typeName, out string? elementType)
     {

@@ -17,7 +17,7 @@ namespace Mud.HttpUtils.Analyzers;
 /// </summary>
 /// <remarks>
 /// [F6 修复] 原实现由 <see cref="HttpInvokeClassSourceGenerator"/> 在增量管道中以
-/// <c>Combine(context.CompilationProvider)</c> 承载——任意编译变化即触发 <see cref="AotDtoCoverageAnalyzer"/>
+/// <c>Combine</c> 承载——任意编译变化即触发 <see cref="AotDtoCoverageAnalyzer"/>
 /// 的全量覆盖扫描，污染增量图。本分析器把该「编译级诊断」迁至编译器分析阶段（与 AOT007 已在 C1 迁出的
 /// 模式一致）：诊断 ID/级别/消息/位置均不变，仅报告主体由生成器改为分析器，用户可见行为一致。
 /// <para>门上：AOT006 需全编译视野（覆盖集合含引用程序集），无法用 SyntaxNode 级门控裁剪；

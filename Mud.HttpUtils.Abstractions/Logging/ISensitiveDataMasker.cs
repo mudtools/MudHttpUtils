@@ -37,16 +37,8 @@ public enum SensitiveDataMaskMode
 /// 在日志与监控输出中掩码敏感数据。
 /// </summary>
 /// <remarks>
-/// 可配合 SensitiveDataAttribute（Attributes 程序集）标记需掩码的字段或属性。
-/// 掩码可能在高频日志路径被调用，实现须关注开销。
+/// 可配合 SensitiveDataAttribute（Attributes 程序集）标记需掩码的字段或属性；掩码可能在高频日志路径被调用，实现须关注开销。
 /// </remarks>
-/// <example>
-/// <code>
-/// var masker = serviceProvider.GetRequiredService&lt;ISensitiveDataMasker&gt;();
-/// var masked = masker.Mask("13800001234", SensitiveDataMaskMode.Mask);
-/// var json = masker.MaskObject(order);
-/// </code>
-/// </example>
 public interface ISensitiveDataMasker
 {
     /// <summary>

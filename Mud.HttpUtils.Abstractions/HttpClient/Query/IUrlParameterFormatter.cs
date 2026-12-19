@@ -14,14 +14,8 @@ namespace Mud.HttpUtils;
 /// URL 参数值格式化器抽象。允许运行时自定义参数值的字符串格式化逻辑。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此抽象用于将参数值（枚举、日期时间、数字等）格式化为 URL 查询参数字符串。
-/// 替代 <c>QueryMapHelper</c> 的反射路径，提供可注入的格式化策略。
-/// </para>
-/// <para>
-/// Native AOT 注意：默认实现 <c>DefaultUrlParameterFormatter</c> 使用反射读取枚举特性和
-/// <c>[Query]</c> 特性，在 AOT 下不兼容。AOT 场景应通过源生成器在编译期生成格式化代码。
-/// </para>
+/// 用于把参数值（枚举、日期时间、数字等）格式化为 URL 查询参数字符串，是可注入的格式化策略。
+/// Native AOT 注意：默认实现通过反射读取枚举特性与查询特性，AOT 场景应注入无反射实现或在编译期生成格式化代码。
 /// </remarks>
 public interface IUrlParameterFormatter
 {

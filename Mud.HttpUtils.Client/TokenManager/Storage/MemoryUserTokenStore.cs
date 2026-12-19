@@ -13,16 +13,12 @@ namespace Mud.HttpUtils;
 /// 按用户标识隔离令牌的内存存储。
 /// </summary>
 /// <remarks>
-/// 每个 userId 独立成桶，不同用户的同名令牌类型互不干扰；userId 按序数比较（大小写敏感），tokenType 不区分大小写。
-/// 读取时校验过期；桶数超过 1 万时写入路径顺带清扫空壳桶，保持桶数有界。实例线程安全。
-/// 无 userId 的成员以显式接口实现提供，须通过 <see cref="ITokenStore"/> 引用调用，其语义不对应用户维度。
+/// 每个 userId 独立成桶，不同用户的同名令牌类型互不干扰；userId 按序数比较（大小写敏感），tokenType 不区分大小写，读取时校验过期。
+/// 桶数超过 1 万时写入路径顺带清扫空壳桶以保持有界；实例线程安全。无 userId 的成员以显式接口实现提供，须经 <see cref="ITokenStore"/> 引用调用。
 /// </remarks>
 /// <example>
 /// <code>
-/// services.AddSingleton&lt;IUserTokenStore, MemoryUserTokenStore&gt;();
-/// var store = serviceProvider.GetRequiredService&lt;IUserTokenStore&gt;();
-/// await store.SetAccessTokenAsync("user123", "UserAccessToken", "access_token", 3600);
-/// var token = await store.GetAccessTokenAsync("user123", "UserAccessToken");
+/// services.AddSingleton&lt;IUserTokenStore, MemoryUserTokenStore&gt;(); // 之后按 userId + tokenType 读写
 /// </code>
 /// </example>
 public class MemoryUserTokenStore : IUserTokenStore, IUserTokenStoreCompareExchange

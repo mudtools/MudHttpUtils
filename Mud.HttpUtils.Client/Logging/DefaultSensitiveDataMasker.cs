@@ -21,15 +21,12 @@ namespace Mud.HttpUtils;
 /// 提供基于反射的敏感数据掩码（非 AOT 场景）。
 /// </summary>
 /// <remarks>
-/// 字符串掩码支持完全隐藏、部分掩码、仅类型信息三种模式；对象掩码按 SensitiveData 特性反射识别字符串属性并递归处理嵌套对象。
-/// 具备引用相等性循环检测与 5 层深度上限，属性元数据按类型缓存；实例线程安全。
-/// Native AOT 下属性与特性元数据可能被裁剪导致漏脱敏，AOT 场景应使用 <see cref="AotSafeSensitiveDataMasker"/>。
+/// 字符串掩码支持完全隐藏、部分掩码、仅类型信息三种模式；对象掩码按 SensitiveData 特性反射识别字符串属性并递归处理；
+/// 具备引用相等循环检测与 5 层深度上限，元数据按类型缓存，实例线程安全。AOT 下元数据可能被裁剪而漏脱敏，应改用 <see cref="AotSafeSensitiveDataMasker"/>。
 /// </remarks>
 /// <example>
 /// <code>
-/// var masker = new DefaultSensitiveDataMasker();
-/// var masked = masker.Mask("1234567890", SensitiveDataMaskMode.Mask, 2, 2); // "12***90"
-/// var maskedObj = masker.MaskObject(new { Username = "john", Password = "secret123" });
+/// var masked = new DefaultSensitiveDataMasker().Mask("1234567890", SensitiveDataMaskMode.Mask, 2, 2);
 /// </code>
 /// </example>
 [Obsolete("AOT 下不安全，请使用 AotSafeSensitiveDataMasker。详见 https://learn.microsoft.com/dotnet/core/deploying/native-aot")]

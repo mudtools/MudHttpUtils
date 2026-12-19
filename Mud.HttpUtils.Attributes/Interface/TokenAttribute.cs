@@ -13,16 +13,10 @@ namespace Mud.HttpUtils.Attributes;
 /// </summary>
 /// <remarks>
 /// 标注后生成代码取令牌并按 <see cref="InjectionMode"/> 注入；方法级标注覆盖接口级。
-/// 本特性的字符串属性只接受键名与标识符，其值会原样写入生成的源码，禁止填入令牌值或任何机密。
-/// 真实密钥只能由运行时经环境变量或密钥服务取得后由令牌提供器注入。
+/// 本特性的字符串属性只接受键名与标识符，其值会原样写入生成的源码，禁止填入令牌值；真实密钥只能由运行时经环境变量或密钥服务注入。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
 /// [Token("UserAccessToken", Scopes = "user:read")]
-/// public interface IProfileApi
-/// {
-///     [Get("/api/user/profile")] Task&lt;Profile&gt; GetProfileAsync();
-/// }
 /// </example>
 /// <param name="tokenType">令牌类型，同时作为 <see cref="TokenManagerKey"/> 的默认值。</param>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
@@ -91,13 +85,10 @@ public sealed class TokenAttribute(string tokenType = TokenTypes.AccessToken) : 
     /// </summary>
     /// <remarks>
     /// 非空理由表示已确认该接口必须经 URL 承载令牌，分析器对该诊断予以豁免；空值不构成豁免，理由应写明原因。
-    /// 标注本特性同时会把接口令牌类型显式设为 <see cref="TokenTypes.AccessToken"/>，并生成取令牌与注入代码。
-    /// 不使用令牌的端点应改用声明式诊断豁免，而非填写理由。
+    /// 标注本特性同时会把接口令牌类型显式设为 <see cref="TokenTypes.AccessToken"/> 并生成取令牌与注入代码；不使用令牌的端点应改用声明式诊断豁免。
     /// </remarks>
     /// <example>
-    /// [Token(InjectionMode = TokenInjectionMode.Query, Name = "access_token",
-    ///        Justification = "平台契约要求凭据置于 Query")]
-    /// Task&lt;Data&gt; GetDataAsync();
+    /// [Token(InjectionMode = TokenInjectionMode.Query, Justification = "平台契约要求凭据置于 Query")]
     /// </example>
     public string? Justification { get; set; }
 
@@ -109,11 +100,7 @@ public sealed class TokenAttribute(string tokenType = TokenTypes.AccessToken) : 
     /// 此时其余令牌参数被忽略并触发编译警告；参数级标注忽略该项并告警。
     /// </remarks>
     /// <example>
-    /// [Token]
-    /// public interface IChannelsApi
-    /// {
-    ///     [Get("/cgi-bin/clear_quota/v2")] [Token(Disabled = true)] Task&lt;Result&gt; ClearQuotaAsync();
-    /// }
+    /// [Token(Disabled = true)] Task&lt;Result&gt; ClearQuotaAsync();
     /// </example>
     /// <value>默认为 false（继承接口级令牌语义）。</value>
     public bool Disabled { get; set; }

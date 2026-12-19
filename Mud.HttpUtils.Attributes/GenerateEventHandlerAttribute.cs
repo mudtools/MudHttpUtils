@@ -15,10 +15,6 @@ namespace Mud.HttpUtils.Attributes;
 /// </remarks>
 /// <example>
 /// [GenerateEventHandler(EventType = "message")]
-/// public class MessageEventHandler : IEventHandler
-/// {
-///     public Task HandleAsync(EventContext context) => Task.CompletedTask;
-/// }
 /// </example>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
 public sealed class GenerateEventHandlerAttribute : Attribute

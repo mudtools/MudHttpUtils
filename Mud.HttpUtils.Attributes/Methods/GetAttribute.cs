@@ -15,11 +15,7 @@ namespace Mud.HttpUtils.Attributes;
 /// GET 用于获取资源，不应携带请求体。
 /// </remarks>
 /// <example>
-/// [Get("/api/users/{id}")]
-/// Task&lt;User&gt; GetUserAsync(int id);
-///
-/// [Get("/api/users")]
-/// Task&lt;List&lt;User&gt;&gt; GetAllAsync([Query] string? keyword = null);
+/// [Get("/api/users/{id}")] Task&lt;User&gt; GetUserAsync(int id);
 /// </example>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GetAttribute : HttpMethodAttribute

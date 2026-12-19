@@ -38,13 +38,13 @@ public static class RedisTokenStoreKeyBuilder
     public static string BuildRefreshKey(string prefix, string tokenType, string? appKey)
         => Build(prefix, tokenType, appKey, RefreshField);
 
-    /// <summary>构建令牌类型枚举用的键模式（<c>{prefix}:*:{appKey}:access</c>）。</summary>
+    /// <summary>构建令牌类型枚举用的键模式（前缀 + 通配段 + 应用标识 + access 段）。</summary>
     /// <param name="prefix">键前缀。</param>
     /// <param name="appKey">应用标识；null/空白时取共享段。</param>
     public static string BuildAccessPattern(string prefix, string? appKey)
         => prefix + Separator + "*" + Separator + NormalizeAppKey(appKey) + Separator + AccessField;
 
-    /// <summary>构建前缀下全量清理用的键模式（<c>{prefix}:*:*:*</c>）。</summary>
+    /// <summary>构建前缀下全量清理用的键模式（前缀后接三段通配）。</summary>
     /// <param name="prefix">键前缀。</param>
     public static string BuildAllPattern(string prefix)
         => prefix + Separator + "*" + Separator + "*" + Separator + "*";

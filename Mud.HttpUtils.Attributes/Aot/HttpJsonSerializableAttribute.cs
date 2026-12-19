@@ -11,16 +11,11 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注需纳入 JSON 源生成的类型，供 AOT 序列化使用。
 /// </summary>
 /// <remarks>
-/// 仅作编译期标记：Scaffolder 扫描标注类型并聚合出 <c>JsonSerializerContext</c> 子类源文件。
-/// 生成的 Context 需并入 JsonTypeInfoResolver，库构建选项时会与内置 resolver 合并。
+/// 仅作编译期标记：Scaffolder 扫描标注类型并聚合出 <c>JsonSerializerContext</c> 子类源文件，并由库并入 JsonTypeInfoResolver。
 /// 源文件受 <c>NET8_0_OR_GREATER</c> 约束，低版本目标框架不产出。
 /// </remarks>
 /// <example>
 /// [HttpJsonSerializable(SerializerClassName = "FeishuAI", NamingPolicy = JsonNamingPolicyHint.SnakeCaseLower)]
-/// public class ContractFileUploadRequest
-/// {
-///     public string? Url { get; set; }
-/// }
 /// </example>
 // Note: AttributeTargets.Record (0x40) is only available in .NET 5+.
 // In netstandard2.0, records compile as classes, so AttributeTargets.Class covers them.

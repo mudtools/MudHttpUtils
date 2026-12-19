@@ -1039,14 +1039,9 @@ internal static class AotDtoCoverageAnalyzer
     /// [修复] 覆盖集合的名字键生成格式（写入与查询必须走同一格式，见 <see cref="GetCoverageKey"/>）。
     /// </summary>
     /// <remarks>
-    /// 在 <see cref="SymbolDisplayFormat.FullyQualifiedFormat"/> 基础上：
-    /// <list type="bullet">
-    /// <item>去除 <c>IncludeNullableReferenceTypeModifier</c>——可空注解不参与类型身份
-    /// （现行 IsCovered 用 SymbolEqualityComparer.Default，同样忽略注解），否则 <c>Dto?</c> 与
-    /// <c>typeof(Dto)</c> 键不同 → 误报；</item>
-    /// <item>追加 <c>ExpandValueTuple</c>——元组元素名不参与类型身份（符号比较视为相等），
-    /// 展开为 ValueTuple&lt;...&gt; 后 <c>(int a, string)</c> 与 <c>(int, string)</c> 键恒同，避免误报。</item>
-    /// </list>
+    /// 在 <see cref="SymbolDisplayFormat.FullyQualifiedFormat"/> 基础上：去除可空引用类型修饰
+    /// （可空注解不参与类型身份，与符号比较口径一致，否则可空标注会让键不同而误报）；
+    /// 追加 <c>ExpandValueTuple</c>（元组元素名不参与类型身份，展开后同形元组的键恒同）。
     /// </remarks>
     private static readonly SymbolDisplayFormat CoverageKeyFormat =
         SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
@@ -1056,7 +1051,7 @@ internal static class AotDtoCoverageAnalyzer
 
     /// <summary>
     /// [修复] 覆盖判定的名字键：符号原样显示名（不做 OriginalDefinition 归一——
-    /// 那会把构造泛型 <c>List&lt;Foo&gt;</c> 与 <c>List&lt;Bar&gt;</c> 坍缩到同一键，
+    /// 那会把构造泛型 List&lt;Foo&gt; 与 List&lt;Bar&gt; 坍缩到同一键，
     /// 破坏现行符号比较区分构造泛型实例的语义）。开放泛型归一保留在查询侧
     /// （见 <see cref="IsCovered(INamedTypeSymbol, HashSet{string})"/> 的 unbound 分支）。
     /// </summary>

@@ -48,17 +48,8 @@ public static class MudHttpActivitySource
     /// 诊断事件是否启用（G28 调用点门控探针）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 所有事件发射点在调用 <see cref="AddActivityEvent"/> 前应先检查本属性：
-    /// <c>false</c> 时不得构造 payload/tags 工厂（含 lambda 闭包与实参数组），
-    /// 以保证无消费方时事件路径零分配。
-    /// </para>
-    /// <para>
-    /// 在 <see cref="MudHttpObservabilityOptions.EmitDiagnosticEvents"/> 之外，
-    /// 叠加"是否存在消费方"判定 —— 既无 <see cref="MudHttpDiagnosticListener"/> 订阅者、
-    /// 又无当前 <see cref="Activity"/> 时，事件不可能被任何一方观察到，调用点直接短路，
-    /// 避免闭包与 tags 数组的无谓分配。
-    /// </para>
+    /// 所有事件发射点在调用 <see cref="AddActivityEvent"/> 前应先检查本属性：为 false 时不得构造 payload/tags 工厂（含 lambda 闭包与实参数组），以保证无消费方时事件路径零分配。
+    /// 判定叠加"是否存在消费方"：既无 <see cref="MudHttpDiagnosticListener"/> 订阅者又无当前 <see cref="Activity"/> 时调用点直接短路。
     /// </remarks>
     public static bool EventsEnabled =>
         MudHttpObservabilityOptions.EmitDiagnosticEvents

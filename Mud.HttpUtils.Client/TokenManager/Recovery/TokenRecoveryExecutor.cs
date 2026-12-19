@@ -280,14 +280,9 @@ public partial class TokenRecoveryExecutor
     /// 401 恢复主体。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 返回约定：所有"不恢复 / 恢复失败 / 恢复耗尽"路径返回原始 <paramref name="response"/>
-    /// （所有权仍归调用方，调用方可继续读取真实 401 的响应体）；仅"恢复成功"路径返回新的重试响应。
-    /// 调用方以 <see cref="object.ReferenceEquals"/> 判定是否发生替换，并据此决定原始响应的释放。
-    /// </para>
-    /// <para>
-    /// 异常约定：本方法不得吞掉异常（取消必须沿原路径上抛），异常路径的原始响应释放由调用方栅栏负责。
-    /// </para>
+    /// <para>返回约定：所有"不恢复 / 恢复失败 / 恢复耗尽"路径返回原始 <paramref name="response"/>（所有权归调用方，其可继续读取 401 响应体）；
+    /// 仅"恢复成功"路径返回新的重试响应，调用方以引用相等判定是否发生替换并据此决定原始响应的释放。</para>
+    /// <para>异常约定：本方法不得吞掉异常（取消必须沿原路径上抛），异常路径的原始响应释放由调用方栅栏负责。</para>
     /// </remarks>
     /// <returns>恢复成功的新响应；否则返回原始响应本身。</returns>
     private async Task<HttpResponseMessage> RecoverFromUnauthorizedAsync(

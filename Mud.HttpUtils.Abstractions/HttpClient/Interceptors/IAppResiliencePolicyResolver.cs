@@ -15,12 +15,8 @@ namespace Mud.HttpUtils;
 /// </remarks>
 /// <example>
 /// <code>
-/// var resolver = appPolicyResolver.ResolveResolver(appKey);
-/// var wrapper = resolver?.ResolvePolicyWrapper&lt;string&gt;(options, requestTemplate);
-/// if (wrapper != null)
-/// {
-///     result = await wrapper(coreExecute, cancellationToken);
-/// }
+/// var wrapper = appPolicyResolver.ResolveResolver(appKey)?.ResolvePolicyWrapper&lt;string&gt;(options, requestTemplate);
+/// result = wrapper is null ? await coreExecute() : await wrapper(coreExecute, cancellationToken);
 /// </code>
 /// </example>
 public interface IAppResiliencePolicyResolver

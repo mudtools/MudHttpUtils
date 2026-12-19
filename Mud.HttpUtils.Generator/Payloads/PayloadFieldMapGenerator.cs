@@ -13,21 +13,9 @@ namespace Mud.HttpUtils;
 /// 载荷字段映射生成器（第 4 个生成器族）：为「外部报文 → 强类型载荷」生成字段映射委托表。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 生成物是「委托表」而非「XML 解析代码」：产物只被消费方手写运行时引擎（AOT 安全）消费，
-/// 不被任何其它生成器消费 ⇒ 不受「自定义生成器 → System.Text.Json 链式」不可行（Roslyn 生成器互不可见）的限制。
-/// </para>
-/// <para>
-/// 增量管道：逐类模型（<see cref="PayloadContractModel"/>，以指纹做值相等）与配置值快照
-/// （复用既有 <see cref="GeneratorConfigSnapshot"/>：禁用 / 生成标记 / nullable / 生成器版本）
-/// 组合后注册逐项输出 —— 改 A 类不触发 B 类重生成；
-/// 刻意不引入 <c>CompilationProvider</c>（消除编译级粒度重执行）。
-/// 生成器版本变化经由快照的 <c>Version</c> 值传播，故无需额外的 salt 节点。
-/// </para>
-/// <para>
-/// 异常纪律：执行体整体 try/catch，异常转为 <c>PAYLOAD001</c> 诊断；
-/// 绝不让异常逸出（逸出即 AD0001，用户仅看到「生成器崩溃」）。
-/// </para>
+/// 生成物是「委托表」而非「XML 解析代码」：只被消费方手写运行时引擎消费，不被其它生成器消费，
+/// 故不受 Roslyn 生成器互不可见的限制。增量管道为逐类模型（<see cref="PayloadContractModel"/>，以指纹做值相等）
+/// 与配置值快照组合后逐项注册输出，刻意不引入 <c>CompilationProvider</c>；执行体整体 try/catch，异常转为 PAYLOAD001 诊断。
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
 internal sealed class PayloadFieldMapGenerator : TransitiveCodeGenerator

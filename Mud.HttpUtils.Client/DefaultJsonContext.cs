@@ -18,15 +18,9 @@ namespace Mud.HttpUtils;
 /// 库内置 JSON 源生成上下文（AOT 兜底）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 此上下文登记库内部使用的通用类型，作为 <see cref="HttpContentSerializerFactory.BuildOptions"/> 的兜底 resolver。
-/// 消费方 DTO 由消费方自建的 <see cref="JsonSerializerContext"/> 提供，二者通过
-/// <see cref="JsonTypeInfoResolver.Combine(IJsonTypeInfoResolver?[])"/> 合并。
-/// </para>
-/// <para>
-/// JIT 运行时：额外 Combine 一个 <see cref="DefaultJsonTypeInfoResolver"/> 作反射兜底，兼容未声明类型。<br/>
-/// AOT 运行时：仅使用源生成 resolver，杜绝静默回退反射。
-/// </para>
+/// <para>登记库内部通用类型，作为 <see cref="HttpContentSerializerFactory.BuildOptions"/> 的兜底 resolver；
+/// 消费方 DTO 由消费方自建 <see cref="JsonSerializerContext"/> 提供，二者经 <see cref="JsonTypeInfoResolver.Combine(IJsonTypeInfoResolver?[])"/> 合并。</para>
+/// <para>JIT 下额外 Combine <see cref="DefaultJsonTypeInfoResolver"/> 作反射兜底；AOT 下仅用源生成 resolver，杜绝静默回退反射。</para>
 /// </remarks>
 [JsonSourceGenerationOptions(
  PropertyNameCaseInsensitive = true,

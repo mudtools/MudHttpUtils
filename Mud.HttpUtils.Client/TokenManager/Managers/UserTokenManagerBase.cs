@@ -772,19 +772,12 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// B3：用户侧异步写穿（对齐租户路径 <c>TokenManagerBase</c> 的
-    /// <c>IAsyncTokenCache&lt;CredentialToken&gt;.RemoveAsync</c> 用法）。
+    /// 用户侧异步写穿：裸键（登出语义）与复合键逐个写入持久缓存。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 仅当缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时生效；
-    /// <c>RemoveAsync</c> 对"键不存在"是幂等 no-op，故与同步 <c>TryRemove</c> 的镜像命中写穿不冲突
-    /// （镜像命中路径已写过一次，此处为无条件兜底，语义为"持久层必须不存在该键"）。
-    /// </para>
-    /// <para>
-    /// 裸键（登出语义）与 <paramref name="scopeKeys"/> 快照中的复合键逐个写穿；快照由调用方在
-    /// 同步清理前采集，避免"边遍历边删"。
-    /// </para>
+    /// <para>仅当缓存实现 <see cref="IAsyncTokenCache{UserTokenInfo}"/> 时生效；<c>RemoveAsync</c> 对键不存在是幂等 no-op，
+    /// 故与同步 <c>TryRemove</c> 的镜像命中写穿不冲突（镜像命中已写过一次，此处为无条件兜底）。</para>
+    /// <para>复合键快照（<paramref name="scopeKeys"/>）由调用方在同步清理前采集，避免边遍历边删。</para>
     /// </remarks>
     private async Task WriteThroughRemoveAsync(string userId, List<string>? scopeKeys, CancellationToken cancellationToken)
     {
@@ -929,25 +922,13 @@ public abstract class UserTokenManagerBase : TokenManagerBase, IUserTokenManager
     }
 
     /// <summary>
-    /// I1纵深防御：拒绝含控制字符（尤其是复合键分隔符 <c>U+001F</c>）的 <paramref name="userId"/>。
+    /// 纵深防御：拒绝含 C0 控制字符或 DEL 的 <paramref name="userId"/>。
     /// </summary>
     /// <param name="userId">用户标识（调用方已保证非 null / 非空）。</param>
     /// <exception cref="ArgumentException"><paramref name="userId"/> 含 C0 控制字符（U+0000–U+001F）或 DEL（U+007F）。</exception>
     /// <remarks>
-    /// <para>
-    /// 缺陷（B10）：用户复合键为 <c>userId + U+001F + scopeKey</c>，而空 scopes 走裸 <c>userId</c> 键。
-    /// 若 <paramref name="userId"/> 内嵌 <c>U+001F</c>，则
-    /// <c>userId="victim\u001Fread:admin"</c>（裸键）会与
-    /// <c>userId="victim"</c> + <c>scopes=["read:admin"]</c>（复合键）碰撞
-    /// → 跨用户读取 / 覆盖令牌。
-    /// </para>
-    /// <para>
-    /// 为何拒绝而非转义 / 改用长度前缀：合法用户标识不可能含 C0 控制字符；
-    /// 拒绝可保持键形态 100% 不变 —— 分布式 <see cref="ITokenCache{T}"/> 的既有条目继续命中，
-    /// 且 <see cref="RemoveUserCacheEntries"/> 的 <c>userId + U+001F</c> 前缀扫描（登出语义）不受影响。
-    /// 若改为长度前缀编码，则必须同步引入用户键索引，否则登出会静默失效（见修复方案 §0.3.2 修订 1）。
-    /// </para>
-    /// <para>异常消息刻意不回显 <paramref name="userId"/> 内容（防日志注入），仅给出码位与位置。</para>
+    /// <para>复合键为「userId + U+001F + scopeKey」，裸键为 userId；userId 内嵌分隔符会与合法复合键碰撞，导致跨用户读写令牌。</para>
+    /// <para>拒绝而非转义／长度前缀编码，可保持键形态不变，分布式缓存既有条目继续命中、登出前缀扫描不受影响；异常消息不回显 userId 内容（防日志注入）。</para>
     /// </remarks>
     private static void EnsureValidUserId(string userId)
     {

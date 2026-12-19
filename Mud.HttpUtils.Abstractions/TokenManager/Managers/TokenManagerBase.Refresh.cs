@@ -35,22 +35,9 @@ public abstract partial class TokenManagerBase
 
     /// <inheritdoc />
     /// <remarks>
-    /// <para>取消传播语义：直接调用路径下，首个调用方的 <paramref name="cancellationToken"/>
-    /// 会传入锁内刷新操作。若该调用方取消，则正在进行的共享刷新将被中止，其余等待者将在各自重试时发起新的刷新。
-    /// 此行为是"尊重调用方取消"的有意设计，并非缺陷。</para>
-    /// <para>401 恢复路径已做取消隔离（<c>TokenRecoveryExecutor</c> 使用独立 CT），不受此语义影响。</para>
-    /// <para>实现约定（子类必读）：</para>
-    /// <list type="bullet">
-    /// <item><description>本方法在持有作用域键控锁（<see cref="KeyedLockTable"/>）期间调用
-    /// <see cref="RefreshTokenCoreAsync"/> / <see cref="RefreshTokenWithScopesAsync"/>。</description></item>
-    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，不可重入：
-    /// 刷新实现内部不得再次调用本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/>
-    /// 或 <see cref="GetTokenAsync(CancellationToken)"/>，否则将自锁死（同线程永久等待自己持有的信号量）。</description></item>
-    /// <item><description>需要复用已缓存令牌时，请在刷新实现内使用 <see cref="GetCachedCredentialToken()"/> /
-    /// <see cref="GetCachedCredentialToken(string)"/> 等不加锁的读取入口。</description></item>
-    /// <item><description>取消语义：若取消发生在"等待锁"阶段，锁不会被获取，缓存保持原状；
-    /// 若发生在"持有锁刷新"阶段，异常向上传播且不会写入半成品缓存（写入仅在刷新成功后执行）。</description></item>
-    /// </list>
+    /// 取消传播：首个调用方的取消令牌会传入锁内刷新，其取消会中止正在进行的共享刷新，其余等待者重试时发起新刷新（有意设计；401 恢复路径已做取消隔离）。
+    /// 刷新实现持有不可重入的作用域键控锁，不得回调本管理器的获取或刷新入口，否则自锁死；复用缓存请用不加锁的读取入口。
+    /// 取消发生在等待锁阶段时缓存保持原状，发生在持有锁刷新阶段时异常上抛且不写入半成品缓存。
     /// </remarks>
     public virtual async Task<string> GetOrRefreshTokenAsync(string[]? scopes, CancellationToken cancellationToken = default)
     {
@@ -202,19 +189,8 @@ public abstract partial class TokenManagerBase
     /// <param name="cancellationToken">用于取消异步操作的取消令牌。</param>
     /// <returns>刷新后的凭证令牌。</returns>
     /// <remarks>
-    /// <para>实现约定（子类必读）：</para>
-    /// <list type="bullet">
-    /// <item><description>本方法在持有作用域键控锁（<see cref="KeyedLockTable"/>）期间被调用
-    /// （<c>RefreshTokenWithScopesAsync</c> 的默认实现亦然）。</description></item>
-    /// <item><description>该锁基于 <see cref="SemaphoreSlim"/>，不可重入：
-    /// 本实现内部不得回调本管理器的 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> /
-    /// <see cref="GetOrRefreshTokenAsync(CancellationToken)"/> / <see cref="GetTokenAsync(string[], CancellationToken)"/> /
-    /// <see cref="InvalidateTokenAsync(string[], CancellationToken)"/>，否则将自锁死。</description></item>
-    /// <item><description>需要复用已缓存令牌时，请使用不加锁的读取入口：
-    /// <see cref="GetCachedCredentialToken()"/> / <see cref="GetCachedCredentialToken(string)"/>。</description></item>
-    /// <item><description>本方法抛出的异常会被基类记入负缓存窗口（<c>NegativeCacheSeconds</c>）并向调用方传播；
-    /// <see cref="OperationCanceledException"/> 除外（取消不计为刷新失败）。</description></item>
-    /// </list>
+    /// 本方法在持有作用域键控锁（<see cref="KeyedLockTable"/>）期间被调用，该锁基于 <see cref="SemaphoreSlim"/> 且不可重入，实现内部不得回调本管理器的获取、刷新或失效入口，否则自锁死。
+    /// 需要复用已缓存令牌时请使用不加锁的读取入口；本方法抛出的异常会被基类记入负缓存窗口并向调用方传播，取消除外。
     /// </remarks>
     protected abstract Task<CredentialToken> RefreshTokenCoreAsync(CancellationToken cancellationToken);
 

@@ -75,15 +75,9 @@ internal sealed class PayloadDiagnostic
 /// 载荷契约模型（增量管线的等价单元）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 等价性以 <see cref="Fingerprint"/> 为准（照 <c>Models.InterfaceModel</c> 的既有范式）：
-/// 指纹覆盖渲染产物所依赖的全部输入（类型、契约参数、逐字段元素名/属性名/预渲染右值/诊断），
-/// 因此「指纹相同 ⇒ 渲染结果相同」，可安全地以指纹做增量比较。
-/// </para>
-/// <para>
-/// 目的：改 A 类不触发 B 类重生成（<c>WithComparer</c> + 逐项注册点）；
-/// 改字段顺序、元素名、转换方法名则必然触发本类重生成。
-/// </para>
+/// 等价性以 <see cref="Fingerprint"/> 为准：指纹覆盖渲染产物所依赖的全部输入（类型、契约参数、逐字段元素名/属性名/
+/// 预渲染右值/诊断），故「指纹相同 ⇒ 渲染结果相同」，可安全用于增量比较；改 A 类不触发 B 类重生成，
+/// 而改字段顺序、元素名、转换方法名必然触发本类重生成。
 /// </remarks>
 internal sealed class PayloadContractModel : IEquatable<PayloadContractModel>
 {

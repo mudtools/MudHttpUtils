@@ -140,7 +140,7 @@ public abstract partial class TokenManagerBase : ITokenManager, IDisposable
 
     /// <summary>
     /// 降级令牌的额外宽限（秒），默认 60。确保降级条目在缓存层判定为可用，
-    /// 避免因 <c>expire - threshold == now</c> 的严格比较边界而复现刷新风暴。
+    /// 避免在过期时刻恰好贴合提前量边界时因严格比较而复现刷新风暴。
     /// </summary>
     protected virtual int FallbackGraceSeconds => 60;
 

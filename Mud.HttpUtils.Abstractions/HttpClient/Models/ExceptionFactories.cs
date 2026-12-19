@@ -85,7 +85,7 @@ public interface ITransportExceptionFactory
 /// <remarks>
 /// <para>
 /// 使用时通过 <c>options.ExceptionRedactor</c> 或 DI 注入。默认无注入时不执行擦除。
-/// 典型用法：<c>ex.Content = null; ex.RequestContent = null;</c>
+/// 典型用法：把异常的 Content 与 RequestContent 属性置为 null。
 /// </para>
 /// </remarks>
 public interface IExceptionRedactor

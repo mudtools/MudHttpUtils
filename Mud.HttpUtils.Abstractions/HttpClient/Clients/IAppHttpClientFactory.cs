@@ -8,20 +8,10 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 按应用上下文获取（或创建）增强客户端的多应用工厂接缝：
-/// 首次访问按约定命名创建并挂接该应用的令牌来源，之后按 appKey 缓存。
+/// 按应用上下文获取或创建增强客户端的多应用工厂接缝。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 与 <see cref="IHttpClientResolver"/> 的职责分界：后者按名字解析注册期已注册的命名客户端；
-/// 本接口面向多应用动态场景——appKey 在编译期未知，需要"按约定命名创建 + 按 appKey 缓存 + 应用配置热
-/// 更新时失效"三态，name-based 缓存解析器无法表达。
-/// </para>
-/// <para>
-/// 默认实现（Client 程序集 <c>AppHttpClientFactory&lt;TAppContext&gt;</c>）：
-/// 命名约定 <c>{前缀}-{appKey}</c>；容器中注册了 <c>TokenRecoveryExecutor</c> 时自动挂接令牌恢复客户端
-/// （复用 <c>CreateTokenRecoveryClient</c> 既有能力），否则经 <see cref="IEnhancedHttpClientFactory"/> 解析。
-/// </para>
+/// 与 <see cref="IHttpClientResolver"/> 分工：后者按名字解析注册期已注册的命名客户端；本接口面向 appKey 编译期未知的多应用场景，按约定命名创建、按 appKey 缓存，并可由调用方主动失效。
 /// </remarks>
 /// <typeparam name="TAppContext">应用上下文类型（须实现 <see cref="IMudAppContext"/>）。</typeparam>
 public interface IAppHttpClientFactory<in TAppContext> where TAppContext : IMudAppContext

@@ -18,24 +18,10 @@ namespace Mud.HttpUtils;
 /// 覆盖集合扫描）之前，用纯 token 文本扫描判断「编译中是否可能出现目标标记」。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 保守不漏报纪律：命中判定为「任一标识符 token 的文本包含目标标记（Ordinal 子串）」——
-/// 别名（<c>using JSC = ...JsonSerializerContext;</c>）、完全限定名、省略 <c>Attribute</c> 后缀、
-/// 生成文件、partial 分部声明均含目标标识符 token，不会漏；误触发（如自定义类型名恰好含标记）
-/// 只是退回精确路径，无害。
-/// </para>
-/// <para>
-/// 缓存粒度（评审修正）：按 <see cref="SyntaxTree"/> 做 <see cref="ConditionalWeakTable{TKey, TValue}"/>
-/// 缓存——语法树对象跨 <see cref="Compilation"/> 复用（文件未改动时树恒定），IDE 稳态下
-/// 未改动文件的扫描结果真正命中；若按 Compilation 缓存，每次击键的新编译都会全量重扫
-/// （正是本次修复要消灭的失效模式）。Compilation 层仅做各树结果的 O(树数) 聚合。
-/// </para>
-/// <para>
-/// 适用边界：只可用于「目标声明必然在本编译源文本中出现目标标识符」的判定
-/// （如 [HttpClientApi] / [HttpJsonSerializable] 标注面）。
-/// 不可用于「经引用程序集中转的继承链」判定（如 JsonSerializerContext 子类的传递基类），
-/// 该场景须用语法结构预检（BaseList 存在性），见 AotDtoCoverageAnalyzer.ComputeLocalContexts。
-/// </para>
+/// 命中判定为「任一标识符 token 的文本包含目标标记（序数子串）」：别名、完全限定名、省略 Attribute 后缀、
+/// 生成文件、partial 分部声明均不会漏；误触发只是退回精确路径，无害。缓存按 <see cref="SyntaxTree"/>
+/// 做弱引用键（语法树跨编译复用），Compilation 层仅做各树结果的线性聚合。
+/// 适用边界：只可用于「目标声明必然出现在本编译源文本」的判定；跨引用程序集的继承链须用语法结构预检。
 /// </remarks>
 internal static class SyntaxPrefilter
 {

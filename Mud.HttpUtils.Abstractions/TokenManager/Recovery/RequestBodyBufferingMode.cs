@@ -11,15 +11,8 @@ namespace Mud.HttpUtils;
 /// 401 恢复链路对请求体的缓冲策略。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 缓冲的目标是让 401 之后的无损重放成为可能；但它本身有代价（读取、拷贝、替换请求体，
-/// 并改变流式上传的语义），而 401 是低频事件，代价却由全部正常请求承担 —— 故提供本开关。
-/// </para>
-/// <para>
-/// 不设 <c>Disabled</c> 态：既有 <see cref="TokenRecoveryOptions.MaxCachedRequestBodyBytes"/> == 0
-/// 已表达"流式优先 / 不缓冲"（该值下不做任何预读，带体请求放弃 401 重试但正常发送）。
-/// 增设第三个枚举态属功能冗余。
-/// </para>
+/// 缓冲使 401 之后的无损重放成为可能，但其代价（读取、拷贝、替换请求体并改变流式上传语义）由全部正常请求承担，而 401 是低频事件，故提供本开关。
+/// 不设禁用态：把 <see cref="TokenRecoveryOptions.MaxCachedRequestBodyBytes"/> 置 0 即表达"流式优先 / 不缓冲"（不做预读，带体请求放弃重试但正常发送）。
 /// </remarks>
 public enum RequestBodyBufferingMode
 {

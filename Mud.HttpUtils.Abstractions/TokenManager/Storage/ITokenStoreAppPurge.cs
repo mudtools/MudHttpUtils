@@ -8,23 +8,12 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌存储的按应用清库能力探测式可选接口（组件级可选接口，不进
-/// <see cref="ITokenStore"/> 最小 SPI）。
+/// 令牌存储的按应用清库能力探测式可选接口（组件级可选接口，不进 <see cref="ITokenStore"/> 最小 SPI）。
 /// </summary>
 /// <remarks>
-/// <para>动机（双下游证据）：凭据（appSecret）变更时须按 appKey 级联清空该应用全部令牌 ——
-/// 飞书已私有实现整套，微信被迫复制键解析做 SCAN 枚举。本接口把键解析与枚举内聚到实现方
-/// （键布局单一事实源），终结下游复制。</para>
-/// <para>语义约定：
-/// <list type="bullet">
-/// <item><description><see cref="EnumerateKeysAsync"/> 为快照语义：返回集合是枚举时刻的完整快照。</description></item>
-/// <item><description><see cref="PurgeAppAsync"/> 返回实际删除键数；不得静默半删——
-/// 部分失败时抛出聚合异常（实现方自行保证失败语义）。</description></item>
-/// <item><description><c>appKey</c> 为 null/空白时按实现方的「共享命名空间」约定处置。</description></item>
-/// <item><description>未实现本接口的 store：<see cref="TokenStorePurgeExtensions.PurgeAppTokensAsync"/>
-/// 回退路径按「<see cref="ITokenStore.GetTokenTypesAsync"/> 枚举 → 逐类型 <see cref="ITokenStore.RemoveAsync"/>」
-/// 等价清库（仅实例自身命名空间内，无跨 appKey 维度）。</description></item>
-/// </list></para>
+/// 凭据变更时须按 appKey 级联清空该应用全部令牌；本接口把键解析与枚举内聚到实现方（键布局单一事实源），避免下游各自复制键解析逻辑。
+/// 枚举为快照语义；清库返回实际删除键数，部分失败须抛聚合异常而非静默半删；appKey 为 null 或空白时按实现方的共享命名空间约定处置。
+/// 未实现本接口的存储由 <see cref="TokenStorePurgeExtensions.PurgeAppTokensAsync"/> 回退为按令牌类型逐一清库（仅实例自身命名空间，无跨 appKey 维度）。
 /// </remarks>
 public interface ITokenStoreAppPurge
 {

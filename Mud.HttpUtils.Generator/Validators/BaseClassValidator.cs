@@ -174,7 +174,7 @@ internal static class BaseClassValidator
     }
 
     /// <summary>
-    /// 判定某个构造函数能否接受生成代码发射的 <c>base(...)</c> 实参。
+    /// 判定某个构造函数能否接受生成代码发射的 <c>base</c> 调用实参。
     /// </summary>
     /// <remarks>
     /// 契约与 <c>ConstructorGenerator</c> 的 base 调用发射**同源**：

@@ -119,7 +119,7 @@ internal class QueryParameterBinder : IParameterBinder
     }
 
     /// <summary>
-    /// 契约 —— <c>Prefix="filter" + Name="keyword" =&gt; "filter.keyword"</c>。
+    /// 契约 —— 前缀与参数名以点号连接（如 filter 与 keyword 合为 filter.keyword）。
     /// 顶层前缀用 <c>'.'</c> 与属性名连接；深层嵌套继续使用展平 separator。
     /// </summary>
     private static string ApplyPrefix(string name, string? prefix)
@@ -571,16 +571,9 @@ internal class QueryParameterBinder : IParameterBinder
     /// 为简单类型属性生成展平代码。
     /// </summary>
     /// <remarks>
-    /// AOT 修复（JsonAotSourceGeneratorPlan §3.6）：JSON 序列化使用泛型重载
-    /// <c>_contentSerializer.Serialize&lt;T&gt;(value)</c>，
-    /// 而非非泛型 <c>JsonSerializer.Serialize(object?)</c>。非泛型重载因运行时
-    /// <c>Type</c> 分发不被 trim/AOT 分析器视作安全，即使传入含 Context 的 options。
-    /// [设计说明] 此处使用内联 ToString() 格式化（AOT 安全），不调用
-    /// <c>IUrlParameterFormatter.Format</c>。IUrlParameterFormatter 的默认实现
-    /// <c>DefaultUrlParameterFormatter</c> 使用反射（已标注 [RequiresUnreferencedCode]），
-    /// 非 AOT 安全。IUrlParameterFormatter 作为非 AOT 场景的可选运行时覆盖存在，
-    /// AOT 路径下通过编译期内联格式化保证零反射。未来可由源生成器在编译期
-    /// 生成枚举/特性映射查找表作为 AOT 友好的格式化路径。
+    /// AOT 约束：JSON 序列化必须走 <c>Serialize</c> 泛型重载，非泛型重载因运行时类型分发
+    /// 不被 trim/AOT 分析器视作安全；格式化亦须内联完成，不得经 <c>IUrlParameterFormatter.Format</c> ——
+    /// 其默认实现使用反射（已标注 RequiresUnreferencedCode），该接口仅作非 AOT 场景的可选运行时覆盖。
     /// </remarks>
     private static void GenerateSimplePropertyFlattening(
         StringBuilder codeBuilder, string objName, string propName, IPropertySymbol prop,
@@ -694,7 +687,7 @@ internal class QueryParameterBinder : IParameterBinder
     }
 
     /// <summary>
-    /// 判断数组/集合参数的元素是否可能为 null（决定是否发射 <c>.Where(__item => __item != null)</c> 过滤）。
+    /// 判断数组/集合参数的元素是否可能为 null（决定是否发射 null 元素过滤）。
     /// 优先使用 Roslyn 符号精确判定；符号缺失时回退为字符串启发式（已知非空值类型别名/常见 System 值类型）。
     /// </summary>
     private static bool ArrayElementsMayBeNull(ParameterInfo param, string elementType)

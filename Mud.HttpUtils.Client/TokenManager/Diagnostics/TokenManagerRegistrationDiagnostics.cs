@@ -25,7 +25,7 @@ internal sealed class TokenManagerRegistrationDiagnostics
     public bool RegistryRegistrationSuppressed { get; set; }
 
     /// <summary>
-    /// 诊断 B：<c>AddMudHttpTokenManager&lt;T&gt;</c> 对同一管理器类型重复注册（描述符叠加）的类型集合。
+    /// 诊断 B：AddMudHttpTokenManager&lt;T&gt; 对同一管理器类型重复注册（描述符叠加）的类型集合。
     /// </summary>
     public ISet<Type> DuplicatedManagerTypes { get; } = new HashSet<Type>();
 }

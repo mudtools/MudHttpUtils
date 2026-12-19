@@ -40,12 +40,10 @@ public sealed class QueryParameterBuilder(string baseUrl)
     public static QueryParameterBuilder Create(string baseUrl = "") => new(baseUrl);
 
     /// <summary>
-    /// 添加查询参数（null 将被忽略；空字符串是合法值，序列化为 <c>key=</c>）。
+    /// 添加查询参数（null 将被忽略；空字符串是合法值，会落成无值的键）。
     /// </summary>
     /// <remarks>
-    /// M2-#16A：<c>null</c> 与"空字符串"是两种语义 —— 前者表示"无值，跳过"，
-    /// 后者是调用方显式提供的空值（生成代码在 <c>QueryMap(IncludeNullValues = true)</c>
-    /// 时产出 <c>key=</c> 空串对），必须保留，否则该配置完全失效。
+    /// <c>null</c> 与"空字符串"是两种语义：前者表示"无值，跳过"，后者是调用方显式提供的空值，必须保留，否则相关配置完全失效。
     /// </remarks>
     public void Add(string name, string? value)
     {
@@ -60,11 +58,10 @@ public sealed class QueryParameterBuilder(string baseUrl)
     }
 
     /// <summary>
-    /// 添加查询参数；<paramref name="value"/> 为 <c>null</c> 时仍以空值落键（<c>name=</c>）。
+    /// 添加查询参数；<paramref name="value"/> 为 <c>null</c> 时仍以空值落键。
     /// </summary>
     /// <remarks>
-    /// 供 <c>[Query(SerializeNull = true)]</c> 使用。与 <see cref="Add(string, string?)"/>
-    /// 的「null 跳过」语义区分：本方法保留「显式空值」表达力。
+    /// 供序列化 null 的查询场景使用；与 <see cref="Add(string, string?)"/> 的「null 跳过」语义区分，本方法保留「显式空值」表达力。
     /// </remarks>
     /// <param name="name">参数名称。</param>
     /// <param name="value">参数值；为 <c>null</c> 时序列化为空串。</param>

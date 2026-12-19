@@ -15,10 +15,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 可重复标注以添加多个请求头。
 /// </remarks>
 /// <example>
-/// [Get("/api/users")]
 /// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Header("X-API-Key")] string apiKey);
-///
-/// [Header("Accept", "application/json")] Task&lt;List&lt;User&gt;&gt; ListAsync();
 /// </example>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Interface | AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = true)]
 public sealed class HeaderAttribute : Attribute

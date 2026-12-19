@@ -127,7 +127,7 @@ internal static class QuerySerializationClassifier
     }
 
     /// <summary>
-    /// 判断是否为字典类型（<c>Dictionary&lt;,&gt;</c> / <c>IDictionary&lt;,&gt;</c> / <c>IReadOnlyDictionary&lt;,&gt;</c> / <c>ReadOnlyDictionary&lt;,&gt;</c>）。
+    /// 判断是否为字典类型（Dictionary&lt;,&gt; / IDictionary&lt;,&gt; / IReadOnlyDictionary&lt;,&gt; / ReadOnlyDictionary&lt;,&gt;）。
     /// </summary>
     public static bool IsDictionary(INamedTypeSymbol type)
     {
@@ -143,7 +143,7 @@ internal static class QuerySerializationClassifier
     }
 
     /// <summary>
-    /// 判断是否为集合类型（实现 <c>IEnumerable</c> / <c>IEnumerable&lt;T&gt;</c>，字符串除外）。
+    /// 判断是否为集合类型（实现 <c>IEnumerable</c> / IEnumerable&lt;T&gt;，字符串除外）。
     /// </summary>
     public static bool IsCollection(INamedTypeSymbol type)
     {

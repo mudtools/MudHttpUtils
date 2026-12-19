@@ -1,5 +1,5 @@
 ﻿{
-    "generatedAt":  "2026-12-17 23:31:53",
+    "generatedAt":  "2026-12-18 07:55:07",
     "staticFields":  {
                          "Mud.HttpUtils.Resilience/RetryGuard.cs":  1,
                          "Mud.HttpUtils.Client/Helpers/HttpClientUtils.cs":  1,
@@ -15,7 +15,7 @@
                          "Mud.HttpUtils.Client/HttpClient/MudHttpClientLog.Config.cs":  6,
                          "Mud.HttpUtils.Abstractions/TokenManager/Scoping/TokenScopeKey.cs":  1,
                          "Mud.HttpUtils.Client/TokenManager/Managers/StandardOAuth2TokenManager.cs":  1,
-                         "Mud.HttpUtils.Client/Helpers/UrlValidator.cs":  10,
+                         "Mud.HttpUtils.Client/Helpers/UrlValidator.cs":  7,
                          "Mud.HttpUtils.Client/Serialization/SeparatedCaseJsonNamingPolicy.cs":  2,
                          "Mud.HttpUtils.Abstractions/AppContext/Management/AppManagerDiagnostics.cs":  4,
                          "Mud.HttpUtils.Abstractions/HttpClient/Observability/TokenRefreshStatsCollector.cs":  3,

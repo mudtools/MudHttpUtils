@@ -12,7 +12,7 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// 配合 <c>AddTokenManagerRegistry</c> DI 助手注册；委托内通常查询
-/// <c>IMudAppContext.GetTokenManager(key)</c> 或自维护的键 → 管理器映射。
+/// <c>IMudAppContext.GetTokenManager</c> 或自维护的键 → 管理器映射。
 /// </remarks>
 public sealed class DelegateTokenManagerRegistry : ITokenManagerRegistry
 {

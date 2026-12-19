@@ -36,9 +36,8 @@ internal sealed class GeneratedCodeConsts
 
     /// <summary>
     /// 实现类生成文件必须引用的命名空间（生成代码引用的类型均需在此可见）。
-    /// <para>单一事实源：审计 F2 的成因正是 <c>ClassStructureGenerator</c> 私有静态列表、
-    /// <c>HttpInvokeBaseSourceGenerator.GetFileUsingNameSpaces()</c>（又被子类 override）与
-    /// BCL 实际依赖形成三份分叉。所有「实现类生成文件」的 using 头必须引用本列表。</para>
+    /// <para>单一事实源：此类 using 列表若分散为生成器私有静态列表与子类可 override 的
+    /// <c>GetFileUsingNameSpaces</c> 等多份实现，会与 BCL 实际依赖形成分叉。所有「实现类生成文件」的 using 头必须引用本列表。</para>
     /// </summary>
     public static readonly string[] ImplementationFileUsings =
     [

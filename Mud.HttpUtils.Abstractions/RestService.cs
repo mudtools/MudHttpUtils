@@ -98,16 +98,8 @@ public static class RestService
     /// <returns>客户端实例。</returns>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> 未注册生成工厂。</exception>
     /// <remarks>
-    /// 不依赖容器，适用于无容器或 AOT 发布场景；工厂委托由生成器在编译期生成，net5.0 及以上经模块初始化自动注册。
-    /// netstandard2.0 需手动调用 <see cref="RegisterGeneratedFactory{T}"/>。
+    /// 不依赖容器，适用于无容器或 AOT 发布场景；工厂委托由生成器在编译期生成，net5.0 及以上经模块初始化自动注册，netstandard2.0 需手动调用 <see cref="RegisterGeneratedFactory{T}"/>。
     /// </remarks>
-    /// <example>
-    /// <code>
-    /// using var httpClient = new HttpClient { BaseAddress = new Uri("https://api.example.com") };
-    /// var api = RestService.ForGenerated&lt;IUserApi&gt;(httpClient);
-    /// var user = await api.GetUserAsync(1);
-    /// </code>
-    /// </example>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026",
         Justification = "Source generator guarantees factory registration at compile time via ModuleInitializer or manual RegisterAllFactories() call.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",

@@ -19,11 +19,7 @@ namespace Mud.HttpUtils;
 /// </remarks>
 /// <example>
 /// <code>
-/// masker.Register&lt;UserDto&gt;(obj => {
-/// var node = JsonSerializer.SerializeToNode((UserDto)obj, AppJsonContext.Default.UserDto)!.AsObject();
-/// node["email"] = masker.Mask(((UserDto)obj).Email);
-/// return node.ToJsonString();
-/// });
+/// masker.Register&lt;UserDto&gt;(obj => MaskUserDto((UserDto)obj, masker));
 /// </code>
 /// </example>
 public class AotSafeSensitiveDataMasker : ISensitiveDataMasker

@@ -16,7 +16,7 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     /// 由 <c>AddMudHttpOAuth2TokenManager</c> 注册的命名 HttpClient 名称。
     /// </summary>
     /// <remarks>
-    /// 宿主可经 <c>IHttpClientFactory.CreateClient(StandardOAuth2TokenManager.HttpClientName)</c> 取到同一配置的客户端，
+    /// 宿主可经 <c>IHttpClientFactory.CreateClient</c> 以本常量作名称取到同一配置的客户端，
     /// 或在该命名客户端上追加处理器（但**不得**挂载 <see cref="TokenRecoveryDelegatingHandler"/> —— 见架构不变式 I2）。
     /// </remarks>
     public const string HttpClientName = "MudHttpOAuth2Token";
@@ -54,8 +54,8 @@ public class StandardOAuth2TokenManager : OAuth2TokenManagerBase
     /// <remarks>
     /// internal —— 容器默认构造选择要求「同元数公共构造至多一个」。
     /// 本快照重载与下面的 <see cref="StandardOAuth2TokenManager(HttpClient, IOptionsMonitor{OAuth2Options}, ILogger{StandardOAuth2TokenManager}?, ISecretProvider?, IHttpContentSerializer?)"/>
-    /// 元数相同且均可被容器满足（<c>AddOptions</c> 同时注册 <c>IOptions&lt;T&gt;</c> 与 <c>IOptionsMonitor&lt;T&gt;</c>），
-    /// 解析时抛 <c>"The following constructors are ambiguous"</c>。需要热更新的宿主请使用 IOptionsMonitor 重载；
+    /// 元数相同且均可被容器满足（选项系统同时注册单例与监视器两种选项形态），
+    /// 解析时抛构造器歧义异常。需要热更新的宿主请使用 IOptionsMonitor 重载；
     /// 本程序集与 IVT 测试不受影响。
     /// </remarks>
     internal StandardOAuth2TokenManager(

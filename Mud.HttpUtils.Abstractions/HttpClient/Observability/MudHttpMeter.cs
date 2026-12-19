@@ -40,15 +40,8 @@ public static class MudHttpMeter
     /// 是否存在 Meter 监听器（任一内建 instrument 处于 Enabled 状态）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Counter/Histogram 的 Add/Record 在无监听器时本身已是空操作，真正的开销在于
-    /// 调用点构造的 tag 数组。调用方据此在构造 tags 之前短路，实现零监听场景零分配。
-    /// </para>
-    /// <para>
-    /// <see cref="System.Diagnostics.Metrics.Meter"/> 未提供 HasListeners，故以各内建 instrument 的
-    /// <c>Enabled</c> 属性聚合判定：任一 instrument 被监听器启用即视为存在消费者。
-    /// 各 TFM（含 netstandard2.0 经 System.Diagnostics.DiagnosticSource 8.0.1）语义一致。
-    /// </para>
+    /// Counter/Histogram 的 Add/Record 在无监听器时已是空操作，真正开销在调用点构造的 tag 数组；调用方据此在构造 tags 之前短路，实现零监听场景零分配。
+    /// <see cref="System.Diagnostics.Metrics.Meter"/> 未提供 HasListeners，故以各内建 instrument 的 Enabled 属性聚合判定；各 TFM 语义一致。
     /// </remarks>
     public static bool HasListeners =>
         RequestCounter.Enabled

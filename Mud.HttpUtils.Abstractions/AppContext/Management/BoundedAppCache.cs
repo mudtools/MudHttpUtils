@@ -39,7 +39,7 @@ internal sealed class BoundedAppCache<TValue>
     // 计数不变量：新增成功 +1、移除成功 -1、清空置 0。并发窗口允许 ±N 漂移，仅用于容量判断。
     private int _count;
 
-    /// <summary>淘汰回调（CR-14）：条目被容量淘汰时调用，供上层清理与该条目关联的外部状态（如熔断状态）。</summary>
+    /// <summary>淘汰回调：条目被容量淘汰时调用，供上层清理该条目关联的外部状态（如熔断状态）。</summary>
     private readonly Action<string, TValue?>? _onEvicted;
 
     /// <summary>创建缓存。</summary>

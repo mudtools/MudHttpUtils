@@ -17,13 +17,11 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// 应挂在消息处理管道内层；不得挂到 OAuth2 令牌端点所用的 <see cref="System.Net.Http.HttpClient"/> 上，否则令牌端点的 401 会在刷新调用栈内等待自身而永久挂起。
-/// 按 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 重试，令牌注入位置（Header/Cookie/Query）取自 <see cref="TokenRecoveryContext"/>，缺失时回退 Authorization 头。
-/// 提供 <see cref="IUserTokenManager"/> 时走用户级恢复，用户标识取自上下文或 <see cref="ICurrentUserContext"/>。
+/// 按 <see cref="TokenRecoveryOptions.RecoveryMaxRetries"/> 重试，注入位置取自 <see cref="TokenRecoveryContext"/>；提供 <see cref="IUserTokenManager"/> 时走用户级恢复。
 /// </remarks>
 /// <example>
 /// <code>
-/// services.AddHttpClient("MyApi")
-/// .AddHttpMessageHandler&lt;TokenRecoveryDelegatingHandler&gt;();
+/// services.AddHttpClient("MyApi").AddHttpMessageHandler&lt;TokenRecoveryDelegatingHandler&gt;();
 /// </code>
 /// </example>
 public class TokenRecoveryDelegatingHandler : DelegatingHandler

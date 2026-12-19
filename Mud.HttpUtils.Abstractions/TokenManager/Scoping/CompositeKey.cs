@@ -13,15 +13,8 @@ namespace Mud.HttpUtils;
 /// 复合标识的长度前缀编码 —— 对任一分段内容天然单射，无需转义、无控制字符约定、O(n) 单次分配。
 /// </summary>
 /// <remarks>
-/// <para>格式：<c>{len1}:{part1}{len2}:{part2}...</c>（len 为 码元数，与 <see cref="string.Length"/> 同口径）。
-/// 因每段都以"自身长度 + 冒号"开头，任一分段内容（含分隔符、冒号、控制字符）都不可能跨越段边界，
-/// 故 <c>Combine(a, b) == Combine(c, d)</c> 当且仅当 <c>a == c &amp;&amp; b == d</c>。</para>
-/// <para>适用场景：分段内容不可信（如 <c>TokenRecoveryContext.TokenManagerKey</c>、
-/// <c>UserId</c>）的复合键，例如 401 恢复的去重键。</para>
-/// <para>不适用/不需替换：分段可经前置守卫约束或已由 <see cref="ScopeKeyBuilder"/> 的可逆转义保证单射的场景。</para>
-/// <para>刻意不提供 <c>params string[]</c> 重载：去重键构造位于 401 恢复热路径，
-/// <c>params</c> 数组分配与该路径的性能目标冲突。需要可变段数时应以
-/// <c>Combine(ReadOnlySpan&lt;string&gt;)</c> + <c>stackalloc</c> 形式显式补充。</para>
+/// 每段以"自身长度 + 冒号"开头，任一分段内容（含分隔符、冒号、控制字符）都不可能跨越段边界，故两个复合键相等当且仅当各分段逐段相等。
+/// 适用于分段内容不可信（如令牌管理器键、用户标识）的复合键；刻意不提供可变参数重载，以免在恢复热路径上产生数组分配。
 /// </remarks>
 internal static class CompositeKey
 {
@@ -79,7 +72,7 @@ internal static class CompositeKey
         return sb.ToString();
     }
 
-    /// <summary>追加一段长度前缀编码（<c>{len}:{value}</c>）。</summary>
+    /// <summary>追加一段长度前缀编码。</summary>
     private static void AppendPart(StringBuilder sb, string value)
         => sb.Append(value.Length).Append(':').Append(value);
 }

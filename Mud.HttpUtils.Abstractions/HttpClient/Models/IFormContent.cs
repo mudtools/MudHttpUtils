@@ -13,16 +13,6 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 实现须保证返回的 <see cref="HttpContent"/> 携带正确的 Content-Type；不支持进度报告的实现可忽略进度参数。
 /// </remarks>
-/// <example>
-/// <code>
-/// sealed class OrderForm(Dictionary&lt;string, string&gt; fields) : IFormContent
-/// {
-///     public HttpContent ToHttpContent() => new FormUrlEncodedContent(fields);
-///     public Task&lt;HttpContent&gt; ToHttpContentAsync(IProgress&lt;long&gt;? progress = null, CancellationToken ct = default)
-///         => Task.FromResult(ToHttpContent());
-/// }
-/// </code>
-/// </example>
 /// <seealso cref="HttpContent"/>
 public interface IFormContent
 {

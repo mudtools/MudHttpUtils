@@ -22,14 +22,8 @@ public static class UrlValidator
     // 与运行期桶（来自 AddAllowedDomain）。配置热更新重放只写配置桶，
     // 从而不再清除运行期通过 AddAllowedDomain 新增的域名。
     // 两桶各自独立 Volatile 槽，读端各取一次快照后取并集 —— 仍保持「无空窗」特性。
-    private static HashSet<string> _configurationDomains = new(StringComparer.OrdinalIgnoreCase);
-    private static HashSet<string> _runtimeDomains = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>配置来源白名单快照（读端只读，写端经整体替换更新）。</summary>
-    private static HashSet<string> ConfigurationDomainsSnapshot => Volatile.Read(ref _configurationDomains);
-
-    /// <summary>运行期来源白名单快照（读端只读，写端经整体替换更新）。</summary>
-    private static HashSet<string> RuntimeDomainsSnapshot => Volatile.Read(ref _runtimeDomains);
+    // CR-16 引擎化第一步：白名单双桶状态与操作内聚到可实例化的 UrlAllowlistStore（行为等价）。
+    private static readonly UrlAllowlistStore s_allowlist = new();
 
     // 白名单命中后是否仍强制 HTTPS。默认 false（安全默认）。
     // 原实现中白名单命中即 `return`，早于 scheme/端口校验 —— 只要域名进了白名单，
@@ -195,19 +189,7 @@ public static class UrlValidator
     /// 线程安全：构建新集合并原子替换，并发读取不会看到空集。配置热更新请用 <see cref="SetConfigurationDomains"/>。
     /// </remarks>
     public static void ConfigureAllowedDomains(IEnumerable<string> domains)
-    {
-        if (domains == null)
-            throw new ArgumentNullException(nameof(domains));
-
-        // C4 审计：白名单是全局安全边界，任何整体替换都必须可追溯（谁、从什么变成什么）。
-        var previous = GetAllowedDomains();
-        var next = BuildDomainSet(domains);
-        Volatile.Write(ref _configurationDomains, next);
-        // 公开契约：调用后白名单恰好等于传入集合 ⇒ 运行期桶必须清空
-        Volatile.Write(ref _runtimeDomains, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-
-        AllowedDomainAuditLog.Record(previous, next);
-    }
+        => s_allowlist.Configure(domains);
 
     /// <summary>仅替换配置来源白名单。</summary>
     /// <param name="domains">配置来源允许的域名集合。</param>
@@ -216,23 +198,8 @@ public static class UrlValidator
     /// 线程安全语义与 <see cref="ConfigureAllowedDomains"/> 一致。
     /// </remarks>
     internal static void SetConfigurationDomains(IEnumerable<string> domains)
-    {
-        if (domains == null)
-            throw new ArgumentNullException(nameof(domains));
+        => s_allowlist.SetConfiguration(domains);
 
-        Volatile.Write(ref _configurationDomains, BuildDomainSet(domains));
-    }
-
-    private static HashSet<string> BuildDomainSet(IEnumerable<string> domains)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var domain in domains)
-        {
-            if (!string.IsNullOrWhiteSpace(domain))
-                set.Add(domain.Trim());
-        }
-        return set;
-    }
 
     /// <summary>同步校验 URL 是否可安全请求。</summary>
     /// <param name="url">要校验的 URL。</param>
@@ -435,34 +402,8 @@ public static class UrlValidator
     /// 检查主机名是否在允许的域名白名单中（配置桶与运行期桶的并集，含子域名匹配）。
     /// </summary>
     private static bool IsDomainAllowedByAnySnapshot(string host)
-    {
-        // 各自取一次快照后判定：任一次并发写入最多使判定略微滞后，不会出现「空集」误判。
-        var configurationSnapshot = ConfigurationDomainsSnapshot;
-        if (configurationSnapshot.Count > 0 && IsAllowedDomain(host, configurationSnapshot))
-            return true;
+        => s_allowlist.IsDomainAllowed(host);
 
-        var runtimeSnapshot = RuntimeDomainsSnapshot;
-        return runtimeSnapshot.Count > 0 && IsAllowedDomain(host, runtimeSnapshot);
-    }
-
-    /// <summary>
-    /// 检查主机名是否在指定白名单集合中（含子域名匹配）。
-    /// </summary>
-    private static bool IsAllowedDomain(string host, HashSet<string> allowedDomains)
-    {
-        if (allowedDomains.Contains(host))
-            return true;
-
-        var parts = host.Split('.');
-        for (int i = parts.Length - 2; i >= 0; i--)
-        {
-            var domain = string.Join(".", parts.Skip(i));
-            if (allowedDomains.Contains(domain))
-                return true;
-        }
-
-        return false;
-    }
 
     private static bool IsPrivateIpAddress(string host)
     {
@@ -558,19 +499,7 @@ public static class UrlValidator
     /// 获取当前允许的域名白名单（配置桶与运行期桶的并集快照副本，线程安全）。
     /// </summary>
     public static IReadOnlyCollection<string> GetAllowedDomains()
-    {
-        var configurationSnapshot = ConfigurationDomainsSnapshot;
-        var runtimeSnapshot = RuntimeDomainsSnapshot;
-
-        if (runtimeSnapshot.Count == 0)
-            return configurationSnapshot.ToArray();
-        if (configurationSnapshot.Count == 0)
-            return runtimeSnapshot.ToArray();
-
-        var union = new HashSet<string>(configurationSnapshot, StringComparer.OrdinalIgnoreCase);
-        union.UnionWith(runtimeSnapshot);
-        return union.ToArray();
-    }
+        => s_allowlist.GetAll();
 
     /// <summary>向白名单添加域名。</summary>
     /// <remarks>
@@ -578,15 +507,7 @@ public static class UrlValidator
     /// 若需要参与整体替换语义，请用 <see cref="ConfigureAllowedDomains"/>。
     /// </remarks>
     public static void AddAllowedDomain(string domain)
-    {
-        if (string.IsNullOrWhiteSpace(domain))
-            throw new ArgumentNullException(nameof(domain));
-
-        var current = RuntimeDomainsSnapshot;
-        var newSet = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
-        newSet.Add(domain.Trim().ToLowerInvariant());
-        Volatile.Write(ref _runtimeDomains, newSet);
-    }
+        => s_allowlist.Add(domain);
 
     /// <summary>从白名单移除域名。</summary>
     /// <remarks>
@@ -594,25 +515,7 @@ public static class UrlValidator
     /// 线程安全（复制后整体替换）；需要彻底清空请用 <see cref="ConfigureAllowedDomains"/>。
     /// </remarks>
     public static void RemoveAllowedDomain(string domain)
-    {
-        if (string.IsNullOrWhiteSpace(domain))
-            throw new ArgumentNullException(nameof(domain));
-
-        var trimmed = domain.Trim();
-
-        var runtimeCurrent = RuntimeDomainsSnapshot;
-        var runtimeNew = new HashSet<string>(runtimeCurrent, StringComparer.OrdinalIgnoreCase);
-        runtimeNew.Remove(trimmed);
-        Volatile.Write(ref _runtimeDomains, runtimeNew);
-
-        var configurationCurrent = ConfigurationDomainsSnapshot;
-        if (configurationCurrent.Count > 0)
-        {
-            var configurationNew = new HashSet<string>(configurationCurrent, StringComparer.OrdinalIgnoreCase);
-            configurationNew.Remove(trimmed);
-            Volatile.Write(ref _configurationDomains, configurationNew);
-        }
-    }
+        => s_allowlist.Remove(domain);
 
     /// <summary>
     /// 清除 DNS 缓存（立即触发后续请求重新解析）。

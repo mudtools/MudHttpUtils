@@ -6,15 +6,12 @@ namespace Mud.HttpUtils;
 /// 从配置读取 API Key。
 /// </summary>
 /// <remarks>
-/// 未命名时读配置键 ApiKey，命名时读 ApiKeys 节点下的同名键。
-/// 键缺失或为空串时抛 <see cref="InvalidOperationException"/>；null 与空串均视作未命名。
-/// 实例无状态、线程安全。
+/// 未命名时读配置键 ApiKey，命名时读 ApiKeys 节点下的同名键；键缺失或为空串时抛 <see cref="InvalidOperationException"/>。
+/// null 与空串均视作未命名；实例无状态、线程安全。
 /// </remarks>
 /// <example>
 /// <code>
-/// // appsettings.json: { "ApiKey": "key-0", "ApiKeys": { "ServiceA": "key-a" } }
-/// var defaultKey = await provider.GetApiKeyAsync();
-/// var serviceAKey = await provider.GetApiKeyAsync("ServiceA");
+/// var key = await provider.GetApiKeyAsync("ServiceA"); // 读 ApiKeys:ServiceA，无参则读 ApiKey
 /// </code>
 /// </example>
 public class DefaultApiKeyProvider : IApiKeyProvider

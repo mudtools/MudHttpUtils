@@ -11,9 +11,9 @@ using System.Threading.Tasks;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 应用上下文延迟退役调度器（CR-04）。
-/// 将"延迟释放旧上下文"的调度职责从 <see cref="DefaultAppManager{TAppContext}"/> 剥离，
-/// 使容器托管路径（HostedService）可统一 flush / 取消，避免 fire-and-forget 在停机时失控。
+/// 应用上下文延迟退役调度器：把"延迟释放旧上下文"的调度职责从
+/// <see cref="DefaultAppManager{TAppContext}"/> 剥离，使容器托管路径可统一 flush / 取消，
+/// 避免即发即弃任务在停机时失控。
 /// </summary>
 internal interface IAppRetirementScheduler
 {
@@ -28,7 +28,7 @@ internal interface IAppRetirementScheduler
 }
 
 /// <summary>
-/// 默认退役调度器：保留既有 <c>Task.Delay(...).ContinueWith(...)</c> 行为。
+/// 默认退役调度器：延迟到期后异步释放，保留既有的延迟投递行为。
 /// 作为无 DI 构造路径与"容器未托管 HostedService"时的兼容回退。
 /// </summary>
 internal sealed class TaskDelayRetirementScheduler : IAppRetirementScheduler

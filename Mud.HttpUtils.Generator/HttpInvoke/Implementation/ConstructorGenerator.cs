@@ -852,8 +852,8 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    /// 信任边界 remarks 的正文行（单独抽出，供已存在 <c>&lt;remarks&gt;</c> 的 <c>BeginScope(IMudAppContext)</c> 合并使用 ——
-    /// 同一成员不得出现两个 <c>&lt;remarks&gt;</c> 元素）。
+    /// 信任边界 remarks 的正文行（单独抽出，供已存在 remarks 元素的 <c>BeginScope</c> 合并使用 ——
+    /// 同一成员不得出现两个 remarks 元素）。
     /// </summary>
     private static void AppendContextTrustBoundaryRemarksLines(StringBuilder codeBuilder)
     {
@@ -863,7 +863,7 @@ internal class ConstructorGenerator : ICodeFragmentGenerator
     }
 
     /// <summary>
-    ///+ 生成 <c>UseApp</c> / <c>BeginScope(string)</c> / <c>UseAppScope</c> 共用的守卫。
+    /// 生成 <c>UseApp</c> / <c>BeginScope</c> / <c>UseAppScope</c> 共用的守卫。
     /// <list type="number">
     ///   <item><description>appKey 格式校验（零正则，经 public 门面 <c>Mud.HttpUtils.AppKey.IsValid</c>）——
     ///     授权器不应承担格式校验职责，且格式非法时不应进入授权/查找流程。</description></item>

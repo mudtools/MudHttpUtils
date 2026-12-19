@@ -12,15 +12,14 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 控制请求体 JSON 序列化使用同步还是异步路径。
-/// <see cref="Buffered"/> 和 <see cref="Streamed"/> 启用 STJ 源生成 fast-path（<c>SerializeToUtf8Bytes</c> / <c>Utf8JsonWriter</c>），
-/// <see cref="Default"/> 使用现有行为（<c>Serialize&lt;T&gt;</c> 返回字符串，包装为 <c>StringContent</c>）。
+/// 控制请求体 JSON 序列化使用同步还是异步路径。<see cref="Buffered"/> 与 <see cref="Streamed"/> 启用源生成 fast-path，
+/// <see cref="Default"/> 使用既有行为（泛型序列化返回字符串，再包装为 StringContent）。
 /// </para>
 /// </remarks>
 public enum RequestBodySerializationMode
 {
     /// <summary>
-    /// 现有行为：同步 <c>Serialize&lt;T&gt;</c> 返回字符串，包装为 <c>StringContent</c>（向后兼容，非 fast-path）。
+    /// 既有行为：泛型序列化返回字符串并包装为 StringContent（向后兼容，非 fast-path）。
     /// </summary>
     Default,
 

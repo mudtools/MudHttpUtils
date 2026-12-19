@@ -153,7 +153,7 @@ public class TokenManagerLifetimeAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// 判定方法的有效 <c>[Token(Disabled = ...)]</c> 是否为 <c>true</c>（免令牌 opt-out）。
+    /// 判定方法的有效免令牌设置（<c>[Token]</c> 的 Disabled 置 <c>true</c>，即免令牌 opt-out）。
     /// 有效级与生成器一致（「方法级覆盖接口级」）：方法级显式取值优先，未标注时取接口级。
     /// 仅认布尔字面量 —— 非字面量保守视为未禁用（安全告警不得默认静音，与 <see cref="HasJustification"/> 同口径）。
     /// </summary>
@@ -168,7 +168,7 @@ public class TokenManagerLifetimeAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// 读取 <c>[Token]</c> 上 <c>Disabled = …</c> 的布尔字面量取值；未标注或非字面量返回 null。
+    /// 读取 <c>[Token]</c> 上 Disabled 的布尔字面量取值；未标注或非字面量返回 null。
     /// </summary>
     private static bool? TryGetDisabledLiteral(AttributeSyntax? tokenAttribute)
     {

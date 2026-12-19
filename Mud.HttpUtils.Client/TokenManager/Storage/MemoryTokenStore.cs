@@ -13,16 +13,12 @@ namespace Mud.HttpUtils;
 /// 以进程内字典存放令牌的存储。
 /// </summary>
 /// <remarks>
-/// 进程内存存储，重启即丢失，适用于单实例或开发测试；令牌类型比较不区分大小写，读取时校验过期并移除过期条目。
-/// 设置访问令牌会保留已有刷新令牌；实例线程安全。
+/// 进程内存存储，重启即丢失，适用于单实例或开发测试；令牌类型比较不区分大小写，读取时校验并移除过期条目；设置访问令牌会保留已有刷新令牌，实例线程安全。
 /// netstandard2.0 下过期移除无按引用条件重载，可能与并发写入竞争而暂时缺失条目（不会返回错误令牌）。
 /// </remarks>
 /// <example>
 /// <code>
-/// services.AddSingleton&lt;ITokenStore, MemoryTokenStore&gt;();
-/// var store = serviceProvider.GetRequiredService&lt;ITokenStore&gt;();
-/// await store.SetAccessTokenAsync("TenantAccessToken", "access_token_value", 3600);
-/// var token = await store.GetAccessTokenAsync("TenantAccessToken");
+/// services.AddSingleton&lt;ITokenStore, MemoryTokenStore&gt;(); // 之后用 GetAccessTokenAsync / SetAccessTokenAsync 读写
 /// </code>
 /// </example>
 public class MemoryTokenStore : ITokenStore

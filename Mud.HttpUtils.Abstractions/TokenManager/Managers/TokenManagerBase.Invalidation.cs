@@ -110,9 +110,7 @@ public abstract partial class TokenManagerBase
 #pragma warning disable RS0026 // 请勿添加具有可选参数的多个重载：定位符重载刻意保留可选 CancellationToken
     /// <summary>
     /// 按定位符形态的 <see cref="TokenScopeKey"/> 获取有效令牌（未命中则刷新）。
-    /// 与既有 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> 单缓存互通：
-    /// 按段映射到旧路径（<c>ForScope(t,a,s)</c> → <c>scopes = [s]</c>；<c>ForApp(t,a)</c> /
-    /// <c>ForShared(t)</c> → <c>scopes = null</c>），同一归属键命中同一缓存条目。
+    /// 与既有 <see cref="GetOrRefreshTokenAsync(string[], CancellationToken)"/> 单缓存互通：作用域定位符映射为单元素作用域集合，应用级与共享级映射为无作用域，同一归属键命中同一缓存条目。
     /// </summary>
     /// <param name="scopeKey">
     /// 归属键（tokenType + appKey + scopeKey 三段式）。其中 <c>scopeKey</c> 段是归属键

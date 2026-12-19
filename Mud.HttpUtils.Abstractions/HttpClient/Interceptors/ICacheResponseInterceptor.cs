@@ -13,16 +13,6 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 同时暴露 <see cref="IHttpResponseInterceptor"/> 与 <see cref="IHttpResponseCache"/>；实现须线程安全并自行约束内存占用，敏感响应不应明文缓存。
 /// </remarks>
-/// <example>
-/// <code>
-/// if (cacheInterceptor.TryGet(cacheKey, out string? cached))
-/// {
-///     return cached;
-/// }
-///
-/// cacheInterceptor.Set(cacheKey, response, TimeSpan.FromMinutes(5));
-/// </code>
-/// </example>
 /// <seealso cref="IHttpResponseInterceptor"/>
 /// <seealso cref="IHttpResponseCache"/>
 public interface ICacheResponseInterceptor : IHttpResponseInterceptor, IHttpResponseCache

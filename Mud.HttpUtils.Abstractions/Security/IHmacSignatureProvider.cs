@@ -13,14 +13,6 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// 用于请求防篡改与发送方身份校验。签名组成规则由实现定义，须与服务端一致；密钥须安全保管并定期轮换，验签应使用恒定时间比较。
 /// </remarks>
-/// <example>
-/// <code>
-/// var signature = await signatureProvider.GenerateSignatureAsync(request, secretKey);
-/// request.Headers.Add("X-Signature", signature);
-///
-/// var isValid = await signatureProvider.VerifySignatureAsync(request, signature, secretKey);
-/// </code>
-/// </example>
 /// <seealso cref="ISecretProvider"/>
 /// <seealso cref="IApiKeyProvider"/>
 public interface IHmacSignatureProvider
@@ -37,13 +29,6 @@ public interface IHmacSignatureProvider
     /// <remarks>
     /// 签名通常覆盖 HTTP 方法、请求 URI、请求体与时间戳；时间戳可用于服务端拒绝重放。算法与组成规则由实现定义。
     /// </remarks>
-    /// <example>
-    /// <code>
-    /// var request = new HttpRequestMessage(HttpMethod.Post, "https://api.example.com/orders");
-    /// request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
-    /// var signature = await signatureProvider.GenerateSignatureAsync(request, secretKey);
-    /// </code>
-    /// </example>
     Task<string> GenerateSignatureAsync(HttpRequestMessage request, string secretKey, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -11,20 +11,9 @@ namespace Mud.HttpUtils;
 /// 可安全重放的 HTTP 方法白名单（幂等语义）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 为何是白名单：401 恢复会对请求做无损重放。对非幂等方法（POST/PATCH）重放可能造成
-/// 重复下单、重复扣款、重复提交等业务副作用 —— 故默认只放行"重复执行不改变服务端状态"的方法。
-/// </para>
-/// <para>
-/// 与 Resilience 侧的关系：<c>Resilience/RetryGuard.cs</c> 存在同一份白名单。评审已确认
-/// Client↔Resilience 双向引用会引入跨程序集关注点、收益低于回归成本，故两份白名单在 P1 阶段
-/// 刻意并存（行为必须一致：GET/HEAD/OPTIONS/TRACE/PUT/DELETE 放行，POST/PATCH/CONNECT 拒绝）。
-/// 后续如需合一，由 Resilience 侧改为委托调用本类型（列为可选项）。
-/// </para>
-/// <para>
-/// 逃生门：① 全局 <see cref="TokenRecoveryOptions.AllowNonIdempotentRecovery"/>；
-/// ② 契约级 <see cref="TokenRecoveryContext.IsRetryAllowedExplicitly"/>（生成器按方法/接口特性写入）。
-/// </para>
+/// 401 恢复会对请求做无损重放，对非幂等方法重放可能造成重复下单、重复扣款等业务副作用，故默认只放行"重复执行不改变服务端状态"的方法。
+/// 放行 GET/HEAD/OPTIONS/TRACE/PUT/DELETE，拒绝 POST/PATCH/CONNECT；Resilience 侧存在同一份白名单，行为必须保持一致。
+/// 逃生门：全局 <see cref="TokenRecoveryOptions.AllowNonIdempotentRecovery"/>，或契约级 <see cref="TokenRecoveryContext.IsRetryAllowedExplicitly"/>。
 /// </remarks>
 internal static class RetryableMethodPolicy
 {

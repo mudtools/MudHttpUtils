@@ -35,12 +35,7 @@ public enum SerializationMethod
 /// 作用于 <see cref="BodyAttribute"/> 参数；方法级标注覆盖接口级，默认为 JSON。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
 /// [SerializationMethod(SerializationMethod.Xml)]
-/// public interface IXmlApi
-/// {
-///     [Post("/api/data")] Task SendAsync([Body] DataModel data);
-/// }
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class SerializationMethodAttribute : Attribute

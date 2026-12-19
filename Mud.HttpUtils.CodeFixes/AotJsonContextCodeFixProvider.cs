@@ -21,18 +21,13 @@ namespace Mud.HttpUtils.CodeFixes;
 /// <summary>
 /// 为 AOT004 / AOT005 / AOT006 诊断提供自动修复：将缺失的 DTO/查询参数类型
 /// 加入某个 <c>JsonSerializerContext</c>，使其在 Native AOT 下可被源生成序列化。
-/// <para>
-/// 这些诊断由 <c>Mud.HttpUtils.Generator</c> 中的 <c>AotDtoCoverageAnalyzer</c> 报告，
-/// 并通过诊断属性 <c>TypeFullName</c> 携带需要覆盖的类型的完全限定名。
-/// </para>
-/// <para>
-/// 修复策略：
-/// 1. 优先在用户可编辑（非 .g.cs / .generated.cs）的 <c>JsonSerializerContext</c> 子类上
-///    追加 <c>[JsonSerializable(typeof(T))]</c> 特性；
-/// 2. 若项目中仅存在由脚手架生成的（不可直接编辑的）Context，则在同一命名空间下新建一个
-///    partial 类文件扩展该 Context，避免改动生成文件。
-/// </para>
 /// </summary>
+/// <remarks>
+/// 诊断由 <c>Mud.HttpUtils.Generator</c> 的 <c>AotDtoCoverageAnalyzer</c> 报告，
+/// 需要覆盖的类型的完全限定名经诊断属性携带。
+/// 修复策略：优先在用户可编辑（非 .g.cs / .generated.cs）的 <c>JsonSerializerContext</c> 子类上追加 <c>JsonSerializable</c> 特性。
+/// 若仅存在脚手架生成的 Context，则在同一命名空间下新建 partial 类文件扩展它，避免改动生成文件。
+/// </remarks>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AotJsonContextCodeFixProvider))]
 [Shared]
 public class AotJsonContextCodeFixProvider : CodeFixProvider

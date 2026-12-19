@@ -13,11 +13,9 @@ namespace Mud.HttpUtils;
 /// scope 缓存键构建的单一实现（Single Source of Truth）。
 /// </summary>
 /// <remarks>
-/// <para>规范化规则：<c>Distinct(Ordinal) → OrderBy(Ordinal) → 转义 → Join(US)</c>；null / 空数组 → <c>"default"</c>。</para>
-/// <para>修复：原 <c>TokenManagerBase.GetScopeKey</c> 不去重且大小写敏感（<c>{"a","A"}</c> 两个键；<c>{"a","a"}</c> → <c>"a,a"</c>），攻击者传入海量 scope 组合时缓存与锁表无界增长。规范化后等价 scope 集合命中同一键，配合硬上限 LRU 收敛。</para>
-/// <para>分隔符由 <c>","</c> 改为不可见分隔符 U+001F（Unit Separator），并对元素内出现的 U+001F / U+001E 做可逆转义 —— 修复 <c>["a,b"]</c> 与 <c>["a","b"]</c> 都产出 <c>"a,b"</c> 的键碰撞（碰撞会令两个语义不同的作用域共享同一缓存条目与同一把锁，构成作用域越权面）。</para>
-/// <para>D7 用户复合键（userId + U+001F + scopeKey）亦委托本实现，保证两套键语义一致。</para>
-/// <para>对规范化结果做记忆化（<see cref="ConcurrentDictionary{TKey,TValue}"/>），热路径上等价 scope 数组复用同一 string 实例，消除重复字符串分配。缓存上限与 <c>MaxScopeCacheSize</c> 联动，超出时清空重建（无界保护）。</para>
+/// 规范化规则：先按序数去重、再按序数排序、逐元素转义，最后以 U+001F 连接；null 或空数组归一为 "default" 键。
+/// 分隔符为不可见 U+001F，元素内出现的 U+001F 与 U+001E 做可逆转义，避免元素内含分隔符时键碰撞（碰撞会令语义不同的作用域共享缓存条目与同一把锁，构成越权面）。
+/// 规范化结果按内容哈希记忆化，上限与 MaxScopeCacheSize 联动、超出清空重建；用户复合键亦委托本实现，保证两套键语义一致。
 /// </remarks>
 internal static class ScopeKeyBuilder
 {
@@ -44,7 +42,7 @@ internal static class ScopeKeyBuilder
 
     /// <summary>
     /// 对单个 scope 元素做可逆转义，保证「转义 → 拼接」是单射：
-    /// <c>Escape(x) + US + Escape(y)</c> 的解析结果唯一，不会因元素内含分隔符而产生歧义。
+    /// 转义后拼接的解析结果唯一，不会因元素内含分隔符而产生歧义。
     /// </summary>
     private static string EscapeElement(string value)
     {

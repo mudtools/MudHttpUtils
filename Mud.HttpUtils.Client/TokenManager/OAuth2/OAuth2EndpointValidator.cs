@@ -16,8 +16,8 @@ namespace Mud.HttpUtils;
 /// <remarks>
 /// <para>HTTPS 配置不一致——校验器仅做前缀匹配（拒绝合法的 localhost 开发端点），
 /// 运行期却额外允许 localhost/127.0.0.1，两处判定不一致导致"启动期报错、运行期放行"的矛盾。</para>
-/// <para>前缀校验可绕过——<c>"https://foo"</c> 这类畸形字符串可通过 <c>StartsWith("https://")</c>，
-/// 但实际不会被 HttpClient 正常解析；本实现以 <c>Uri.TryCreate</c> 严格解析。</para>
+/// <para>前缀校验可绕过——形如 https://foo 的畸形字符串也能通过前缀匹配，
+/// 但实际不会被 HttpClient 正常解析；本实现以严格 URI 解析判定。</para>
 /// </remarks>
 internal static class OAuth2EndpointValidator
 {

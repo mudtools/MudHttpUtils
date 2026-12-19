@@ -1146,14 +1146,9 @@ internal class MethodGenerator : ICodeFragmentGenerator
     /// 判断异步形态的内部返回类型是否为 void（即非泛型 <c>Task</c>/<c>ValueTask</c>）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 注意：此处不要"清理"为字面 void 判定。字面 <c>void</c> 返回类型已被返回类型门禁
-    /// （<c>ReturnTypeSupport.IsSupported</c>）拒绝，不会进入方法体生成；本分支服务的是
-    /// <c>MethodAnalysisResult.AsyncInnerReturnType</c> —— 非泛型 <c>Task</c>/<c>ValueTask</c>
-    /// 经 <c>TypeSymbolHelper.ExtractAsyncInnerType</c> 解析得到的字面 <c>"void"</c>。
-    /// 删除或收紧该分支会破坏非泛型 <c>Task</c> 方法的生成（会误走泛型 <c>ExecuteAsync&lt;void&gt;</c>）。
-    /// </para>
-    /// <para>名称中的 "Inner" 即强调它判断的是异步包装内的返回类型，而非方法签名的返回类型。</para>
+    /// 注意：此处不要"清理"为字面 void 判定 —— 字面 void 返回类型已被返回类型门禁拒绝，不会进入方法体生成；
+    /// 本分支服务的是异步返回类型解析出的字面 "void"（非泛型 <c>Task</c>/<c>ValueTask</c>）。
+    /// 删除或收紧该分支会破坏非泛型 <c>Task</c> 方法的生成（会误走泛型执行重载）。
     /// </remarks>
     private static bool IsVoidInnerReturnType(string type)
     {
@@ -1219,9 +1214,9 @@ internal class MethodGenerator : ICodeFragmentGenerator
     /// </summary>
     /// <remarks>
     /// 与 <see cref="IsHttpResponseMessageType"/> 同构；额外容忍 <c>?</c> 后缀是因为
-    /// <c>TypeSymbolHelper.GetTypeFullName</c> 会把 <c>Task&lt;Stream?&gt;</c> 的内层类型
+    /// <c>TypeSymbolHelper.GetTypeFullName</c> 会把 Task&lt;Stream?&gt; 的内层类型
     /// 输出为 <c>System.IO.Stream?</c>，若不剥离会漏判并回退到会运行期失败的
-    /// <c>ExecuteAsync&lt;Stream&gt;</c>（JSON 反序列化为 Stream）。
+    /// ExecuteAsync&lt;Stream&gt;（JSON 反序列化为 Stream）。
     /// </remarks>
     private static bool IsStreamType(string type)
     {
@@ -1773,7 +1768,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
 
     /// <summary>
     /// 改收「已缓存的方法特性数组」（<see cref="GeneratorContext.GetMethodAttributes"/>），
-    /// 不再自行调用 <c>methodSymbol.GetAttributes()</c>（每次调用都会分配新的 <c>ImmutableArray</c>）。
+    /// 不再自行调用 <c>GetAttributes</c>（每次调用都会分配新的 <c>ImmutableArray</c>）。
     /// </summary>
     private static bool HasCacheAttribute(ImmutableArray<AttributeData> methodAttributes)
     {
@@ -1927,7 +1922,7 @@ internal class MethodGenerator : ICodeFragmentGenerator
             context.Compilation, methodSymbol, context.InterfaceDeclaration, context.SemanticModel);
 
     /// <summary>
-    /// 定位方法上 <c>[FilePath(…)]</c> 特性的语法位置（优先特性节点，无法命中时由调用方回退方法/接口）。
+    /// 定位方法上 <c>[FilePath]</c> 特性的语法位置（优先特性节点，无法命中时由调用方回退方法/接口）。
     /// </summary>
     private static Location? GetFilePathAttributeLocation(IMethodSymbol methodSymbol, GeneratorContext context)
     {

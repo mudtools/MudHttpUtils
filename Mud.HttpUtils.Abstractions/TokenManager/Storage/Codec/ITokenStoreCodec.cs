@@ -8,20 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌存储值编解码约定 —— 把"过期戳 + 令牌"这一事实契约从各下游的私有发明
-/// 上收为库内可替换的正式抽象。
+/// 令牌存储值编解码约定 —— 把"过期戳 + 令牌"这一事实契约上收为库内可替换的正式抽象。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 动因：桥接持久化层（<c>TokenStoreBackedTokenCache&lt;T&gt;</c>）时，各下游都独立发明了
-/// <c>{expireMs}|{token}</c> 形态的编解码（飞书 <c>TokenStoreHelper</c>、微信 <c>WechatTokenBridgeCodec</c>），
-/// 属典型的"应上收而未上收"。本接口把它固化为可替换的正式扩展点，并提供
-/// <see cref="DefaultTokenStoreCodec"/> 作为与既有形态等价的内建实现。
-/// </para>
-/// <para>
-/// 实现契约：<see cref="Encode"/> 对空令牌应返回 <c>null</c>（墓碑语义：不写入持久层）；
-/// <see cref="Decode"/> 对 <c>null</c>/空白/非法格式应返回 <c>null</c>（不得抛异常）。
-/// </para>
+/// 各下游的持久层编码形态统一由本接口承载，并提供 <see cref="DefaultTokenStoreCodec"/> 作为等价的内建实现。
+/// 实现契约：编码对空令牌应返回 <c>null</c>（墓碑语义：不写入持久层）；解析对 null、空白或非法格式应返回 <c>null</c>，不得抛异常。
 /// </remarks>
 public interface ITokenStoreCodec
 {

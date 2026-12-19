@@ -36,12 +36,7 @@ public enum HeaderMergeMode
 /// 方法级标注覆盖接口级。
 /// </remarks>
 /// <example>
-/// [Header("Accept", "application/json")]
-/// [HeaderMerge(HeaderMergeMode.Replace)]
-/// public interface IUserApi
-/// {
-///     [Get("/api/users")] [Header("Accept", "text/plain")] Task&lt;string&gt; GetAsync();
-/// }
+/// [HeaderMerge(HeaderMergeMode.Replace)] Task&lt;string&gt; GetAsync();
 /// </example>
 [AttributeUsage(AttributeTargets.Interface | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class HeaderMergeAttribute : Attribute

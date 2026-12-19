@@ -10,20 +10,12 @@ namespace Mud.HttpUtils;
 
 /// <summary>
 /// 链式令牌依赖图 —— 声明令牌类型之间的派生依赖关系，
-/// 供 <c>TokenManagerBase</c> 的级联失效钩子查询"某令牌失效后还应连带失效谁"。
+/// 供 <see cref="TokenManagerBase"/> 的级联失效钩子查询"某令牌失效后还应连带失效谁"。
 /// </summary>
 /// <remarks>
-/// <para>依赖语义：<c>Add("corp_access_token", "suite_access_token")</c> 表示
-/// <c>corp_access_token</c> 由 <c>suite_access_token</c> 派生（换码链：
-/// suite token → 换 corp token）—— 因此被依赖者失效 ⇒ 依赖者失效：
-/// <c>suite_access_token</c> 失效时 <c>corp_access_token</c> 也必须失效并重取
-/// （典型场景：企业微信 <c>42001 → suite_access_token → 重注入</c>）。</para>
-/// <para>生命周期：构建期可变（<see cref="Add"/> 链式），构建完成后视为只读
-/// （查询线程安全；构建与查询不要并发）。图本身不做任何 I/O 与失效动作 ——
-/// 级联传播由 <c>TokenManagerBase.EnableTokenDependencyCascade</c> 开关
-/// （默认关闭）与 <c>TokenInvalidated</c> 事件协作完成。</para>
-/// <para>环：自依赖（<c>A → A</c>）在 <see cref="Add"/> 时拒绝；互相依赖（<c>A → B → A</c>）
-/// 不禁止（语义上罕见但无害），查询端以访问集合保证遍历终止。</para>
+/// 依赖语义：声明"由谁派生"后，被依赖者失效即连带失效依赖者（如换码链中 suite 令牌失效时，由其换取的 corp 令牌也必须失效并重取）。
+/// 生命周期：构建期可变（<see cref="Add"/> 链式），构建完成后视为只读，查询线程安全但构建与查询不可并发；图本身不做 I/O 与失效动作。
+/// 自依赖在 <see cref="Add"/> 时拒绝；互相依赖不禁止，查询端以访问集合保证遍历终止。
 /// </remarks>
 public sealed class TokenDependencyGraph
 {

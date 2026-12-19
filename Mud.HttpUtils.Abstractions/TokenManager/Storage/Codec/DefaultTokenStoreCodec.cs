@@ -8,19 +8,11 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// G2 内建默认编解码器：<c>{expiresInSeconds}|{token}</c>（与下游既有的"过期戳 + 令牌"形态等价，
-/// 但格式由库定义并文档化，可安全替换）。
+/// 内建默认编解码器 —— 存储形态为"剩余秒数 + 分隔符 + 令牌"，格式由库定义并文档化，可安全替换。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 选择"剩余秒数"而非"绝对过期戳"：绝对戳在持久层滞留后会被误判为有效（时钟回拨/长期留存），
-/// 而相对秒数由写入方按当前时钟推导，与缓存值对象的 <c>ExpiresInSeconds</c> 字段语义一致。
-/// </para>
-/// <para>
-/// 读取面扩展：<see cref="Decode"/> 识别 <see cref="VersionedTokenStoreCodec.VersionPrefix"/>
-/// 前缀（v2 信封）——即读取方升级本库即可读 v2 值，无需改配置；<see cref="Encode"/> 输出形态不变
-/// （写入侧是否改 v2 由显式开关决定）。
-/// </para>
+/// 选择"剩余秒数"而非"绝对过期戳"：绝对戳在持久层滞留后会被误判为有效（时钟回拨、长期留存），而相对秒数由写入方按当前时钟推导。
+/// 读取面兼容 v2 信封前缀，读取方升级本库即可读 v2 值；编码输出形态不变，写入侧是否输出 v2 由显式开关决定。
 /// </remarks>
 public sealed class DefaultTokenStoreCodec : ITokenStoreCodec
 {

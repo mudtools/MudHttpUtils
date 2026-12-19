@@ -13,18 +13,18 @@ namespace Mud.HttpUtils.HttpInvoke.Context;
 /// 基类（<c>InheritedFrom</c> 指向的生成器产出抽象类）的运行模式。
 /// </summary>
 /// <remarks>
-/// 仅用于 <c>base(...)</c> 位置实参分派。不是新的可写状态 ——
+/// 仅用于 <c>base</c> 位置实参分派。不是新的可写状态 ——
 /// 由 <see cref="GenerationConfiguration.BaseRuntimeMode"/> 从三个既有 <c>BaseHas*</c> 旗标唯一推导。
 /// </remarks>
 internal enum BaseRuntimeMode
 {
-    /// <summary>默认（AppContext）模式：基类构造函数 <c>(IMudAppContext, IAppContextHolder, IHttpRequestExecutor, …)</c>。</summary>
+    /// <summary>默认（AppContext）模式：基类构造函数接收应用上下文、上下文持有者与请求执行器。</summary>
     Default,
 
-    /// <summary>TokenManager 模式：基类构造函数 <c>(TokenManagerType, IAppContextHolder, ITokenProvider, [ICurrentUserContext,] IHttpRequestExecutor, …)</c>。</summary>
+    /// <summary>TokenManager 模式：基类构造函数额外接收令牌管理器类型、令牌提供者与可选的当前用户上下文。</summary>
     TokenManager,
 
-    /// <summary>HttpClient 模式：基类构造函数 <c>(HttpClientType, IHttpRequestExecutor, …)</c>。</summary>
+    /// <summary>HttpClient 模式：基类构造函数接收客户端类型与请求执行器。</summary>
     HttpClient,
 }
 
@@ -118,7 +118,7 @@ internal class GenerationConfiguration
     /// <summary>
     /// 基类是否声明了 <c>_appAuthorizer</c> 字段（即基类为非 HttpClient 模式）。
     /// 为 true 时派生类不得重复声明同名字段（CS0108 隐藏基类成员），
-    /// 且因基类字段为 <c>readonly</c>（派生类构造函数无权赋值），须改为在 <c>base(...)</c> 调用中透传 <c>appAuthorizer</c>。
+    /// 且因基类字段为 <c>readonly</c>（派生类构造函数无权赋值），须改为在 <c>base</c> 调用中透传 <c>appAuthorizer</c>。
     /// </summary>
     public bool BaseHasAppAuthorizer { get; set; }
 

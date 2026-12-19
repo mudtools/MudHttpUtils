@@ -15,11 +15,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 加密相关属性需配合加密提供程序使用。
 /// </remarks>
 /// <example>
-/// [Post("/api/users")]
 /// Task&lt;User&gt; CreateUserAsync([Body] User user);
-///
-/// [Post("/api/text")]
-/// Task SendAsync([Body(RawString = true)] string plainText);
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter)]
 public sealed class BodyAttribute : Attribute

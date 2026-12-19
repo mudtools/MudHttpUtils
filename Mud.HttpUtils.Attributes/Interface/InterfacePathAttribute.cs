@@ -15,12 +15,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 标注后该接口所有方法的 URL 模板中同名占位符都替换为给定值，可重复标注。
 /// </remarks>
 /// <example>
-/// [HttpClientApi]
 /// [InterfacePath("tenantId", "default-tenant")]
-/// public interface IUserApi
-/// {
-///     [Get("/api/tenants/{tenantId}/users")] Task&lt;User[]&gt; GetUsersAsync();
-/// }
 /// </example>
 [AttributeUsage(AttributeTargets.Interface, AllowMultiple = true)]
 public sealed class InterfacePathAttribute : Attribute

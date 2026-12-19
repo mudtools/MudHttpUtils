@@ -11,9 +11,8 @@ namespace Mud.HttpUtils;
 /// 放行所有应用切换的授权器。
 /// </summary>
 /// <remarks>
-/// 未注册 <see cref="IAppAccessAuthorizer"/> 时，生成代码的应用切换调用会抛
-/// <see cref="InvalidOperationException"/>；本类型用于单应用或完全受信宿主。无状态且线程安全，
-/// 多租户宿主应改用校验调用主体与 appKey 绑定的实现。
+/// 未注册 <see cref="IAppAccessAuthorizer"/> 时，生成代码的应用切换调用会抛 <see cref="InvalidOperationException"/>；
+/// 本类型用于单应用或完全受信宿主，无状态且线程安全；多租户宿主应改用校验调用主体与 appKey 绑定的实现。
 /// </remarks>
 /// <example>
 /// <code>

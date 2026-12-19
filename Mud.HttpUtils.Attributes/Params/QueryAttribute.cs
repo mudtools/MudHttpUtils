@@ -16,10 +16,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 名称、格式化、别名与集合格式由本特性的属性配置。
 /// </remarks>
 /// <example>
-/// [Get("/api/users")]
-/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Query] string? keyword, [Query] int page = 1);
-///
-/// [Query("status", "active")] Task&lt;List&lt;User&gt;&gt; GetActiveAsync();
+/// Task&lt;List&lt;User&gt;&gt; GetUsersAsync([Query] string? keyword);
 /// </example>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Interface | AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = true)]
 public sealed class QueryAttribute : Attribute

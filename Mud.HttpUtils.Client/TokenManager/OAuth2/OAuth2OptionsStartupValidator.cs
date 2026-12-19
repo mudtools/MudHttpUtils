@@ -12,17 +12,9 @@ namespace Mud.HttpUtils;
 /// OAuth2 选项的启动期强制校验（fail-fast）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// <see cref="OAuth2OptionsValidator"/> 只在选项被首次访问时触发（懒校验）。
-/// 若宿主配置了错误的端点（如漏配 <c>TokenEndpoint</c>），故障会推迟到"首次取令牌"时才暴露 ——
-/// 此时通常已在处理真实业务请求，排障成本更高。本宿主服务在应用启动期主动读取一次选项，
-/// 使配置错误在启动阶段即以 <see cref="OptionsValidationException"/> 暴露。
-/// </para>
-/// <para>
-/// 适用边界：仅在存在 Host 的应用（ASP.NET Core / Worker / Generic Host）中生效 ——
-/// 非 Host 场景（直接 <c>ServiceCollection.BuildServiceProvider()</c>）不会启动托管服务，
-/// 此时仍由懒校验兜底，行为不劣于 2.0.x。
-/// </para>
+/// <para><see cref="OAuth2OptionsValidator"/> 只在选项首次被访问时懒校验，配置错误会推迟到首次取令牌才暴露；本服务在启动期主动
+/// 读取一次选项，使配置错误在启动阶段即以 <see cref="OptionsValidationException"/> 抛出。</para>
+/// <para>仅在存在 Host 的应用（ASP.NET Core / Worker / Generic Host）中生效：非 Host 场景不会启动托管服务，仍由懒校验兜底。</para>
 /// </remarks>
 internal sealed class OAuth2OptionsStartupValidator : IHostedService
 {

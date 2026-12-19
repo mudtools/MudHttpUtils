@@ -17,18 +17,8 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <typeparam name="T">响应内容类型。</typeparam>
 /// <remarks>
-/// 返回类型为 <see cref="Response{T}"/> 时不因 4xx/5xx 抛异常，状态码与错误内容由调用方自行判定。需读取完整响应信息时与 AllowAnyStatusCode 配合使用。
+/// 返回类型为 <see cref="Response{T}"/> 时不因 4xx/5xx 抛异常，状态码与错误内容由调用方自行判定；需读取完整响应信息时与 AllowAnyStatusCode 配合使用。
 /// </remarks>
-/// <example>
-/// <code>
-/// [AllowAnyStatusCode]
-/// [Get("/api/users/{id}")]
-/// Task&lt;Response&lt;User&gt;&gt; GetUserAsync(int id);
-/// var response = await api.GetUserAsync(1);
-/// var user = response.StatusCode == HttpStatusCode.OK ? response.Content : null;
-/// var raw = response.ErrorContent;
-/// </code>
-/// </example>
 public class Response<T> : IApiResponse<T>
 {
     // 显式接口实现的 null 兜底：共享只读空字典，避免每次访问新建实例。
@@ -111,7 +101,7 @@ public class Response<T> : IApiResponse<T>
     public string? ErrorContent { get; }
 
     /// <summary>
-    /// 获取响应头集合（仅含<strong>响应级头</strong>，不含 Content-* 头）。
+    /// 获取响应头集合（仅含响应级头，不含 Content-* 头）。
     /// </summary>
     /// <remarks>
     /// 由执行器以 <c>response.Headers</c> 填充，故不含 <c>Content-Type</c> / <c>Content-Length</c> 等内容头。

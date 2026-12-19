@@ -8,29 +8,21 @@
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// B6：把 <see cref="TokenRecoveryConfiguration"/> 应用到 <see cref="TokenRecoveryOptions"/>。
+/// 把 <see cref="TokenRecoveryConfiguration"/> 应用到 <see cref="TokenRecoveryOptions"/>。
 /// </summary>
 public static class TokenRecoveryOptionsExtensions
 {
     /// <summary>
     /// 逐字段应用配置（赋值经目标 setter 校验，非法值抛出与直接赋值一致的异常）。
     /// </summary>
-    /// <param name="options">目标选项（通常由 <c>Configure&lt;TokenRecoveryOptions&gt;</c> 提供）。</param>
+    /// <param name="options">目标选项（通常由选项配置委托提供）。</param>
     /// <param name="configuration">配置投影。</param>
     /// <returns>同一 <paramref name="options"/> 实例（便于链式调用）。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> 或 <paramref name="configuration"/> 为 null。</exception>
     /// <exception cref="ArgumentOutOfRangeException">数值字段越界（由 <see cref="TokenRecoveryOptions"/> 的 setter 抛出）。</exception>
     /// <exception cref="ArgumentException"><see cref="TokenRecoveryConfiguration.TokenScheme"/> 为 null/空。</exception>
     /// <remarks>
-    /// 不触碰 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 与
-    /// <see cref="TokenRecoveryOptions.AdditionalTokenInvalidationDetectors"/>：二者只能编程式注入。
-    /// 典型用法：
-    /// <code>
-    /// var section = configuration.GetSection(TokenRecoveryOptions.SectionName);
-    /// services.Configure&lt;TokenRecoveryConfiguration&gt;(section);      // 源生成器可完整绑定
-    /// services.AddOptions&lt;TokenRecoveryOptions&gt;()
-    ///         .Configure&lt;IOptions&lt;TokenRecoveryConfiguration&gt;&gt;((o, c) =&gt; o.Apply(c.Value));
-    /// </code>
+    /// 不触碰 <see cref="TokenRecoveryOptions.TokenInvalidationDetector"/> 与 <see cref="TokenRecoveryOptions.AdditionalTokenInvalidationDetectors"/>：二者只能编程式注入。
     /// </remarks>
     public static TokenRecoveryOptions Apply(
         this TokenRecoveryOptions options,

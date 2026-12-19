@@ -12,8 +12,8 @@ namespace Mud.HttpUtils.Analyzers;
 /// <summary>
 /// 逐参数构造签名（不依赖 SymbolDisplay 的默认值格式化）。
 /// <para>
-/// 背景：<see cref="SymbolDisplayVisitor"/> 对「值类型参数 + <c>ExplicitDefaultValue == null</c>」
-/// （即 <c>CancellationToken ct = default</c> 的符号形态）输出的字面量随 Roslyn 宿主版本变化——
+/// 背景：<see cref="SymbolDisplayVisitor"/> 对「值类型参数 + 显式默认值为空」
+/// （即 <c>CancellationToken</c> 形参取 <c>default</c> 的符号形态）输出的字面量随 Roslyn 宿主版本变化——
 /// 4.11.0 输出非法的 <c>null</c>，.NET SDK 10 内置编译器输出 <c>default</c>。
 /// 生成器 DLL 由消费方编译器加载，故生成代码正确性取决于消费方 SDK。
 /// 本构造器用 <see cref="TypeConverter.GetDefaultValueLiteral"/> 在生成期显式决定字面量，消除宿主差异。

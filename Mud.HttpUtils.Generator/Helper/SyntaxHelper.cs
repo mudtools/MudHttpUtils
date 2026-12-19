@@ -45,9 +45,8 @@ internal static class SyntaxHelper
     /// <param name="extNamespace">要追加的扩展命名空间后缀（如 Implementation 子命名空间）。</param>
     /// <returns>完整命名空间名称。</returns>
     /// <remarks>
-    /// 正确处理嵌套命名空间块声明（如 <c>namespace A { namespace B { ... } }</c>），
-    /// 从内层到外层逐级拼接，返回完整的限定命名空间 <c>A.B</c>。
-    /// 对于单块声明 <c>namespace A.B.C { }</c>，Name 本身已是完整限定名，直接返回。
+    /// 正确处理嵌套命名空间块声明（块内再声明块），从内层到外层逐级拼接，返回完整的限定命名空间 <c>A.B</c>。
+    /// 对于单块声明，Name 本身已是完整限定名，直接返回。
     /// </remarks>
     public static string GetNamespaceName(TypeDeclarationSyntax classNode, string extNamespace = "")
     {

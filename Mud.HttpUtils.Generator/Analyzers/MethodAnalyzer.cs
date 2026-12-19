@@ -27,9 +27,9 @@ internal static class MethodAnalyzer
     /// 传入 null 时将内部计算。
     /// </param>
     /// <param name="cachedInterfaceAttributes">
-    /// 可选的预计算接口特性列表（<c>INamedTypeSymbol.GetAttributes()</c> 结果）。
+    /// 可选的预计算接口特性列表（<c>GetAttributes</c> 的结果）。
     /// 当由 <c>GeneratorContext</c> 批量调用时传入已缓存的特性，避免对同一接口的每个方法
-    /// 重复调用 <c>GetAttributes()</c> 产生多次分配。传入 <c>default</c> 时将内部计算。
+    /// 重复调用 <c>GetAttributes</c> 产生多次分配。传入 <c>default</c> 时将内部计算。
     /// </param>
     public static MethodAnalysisResult AnalyzeMethod(
         Compilation compilation,
@@ -574,9 +574,8 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 用于在语义分析失败时的回退匹配，避免重载方法误判。
     /// </summary>
     /// <remarks>
-    /// 使用 <c>SemanticModel.GetTypeInfo(SyntaxNode)</c> 获取候选参数的类型符号，
-    /// 通过 <see cref="SymbolEqualityComparer"/> 进行符号相等性比较，
-    /// 而非源文本字符串比较（<c>TypeSyntax.ToString()</c> 仅返回源代码写法，
+    /// 使用 <c>SemanticModel.GetTypeInfo</c> 获取候选参数的类型符号，通过 <see cref="SymbolEqualityComparer"/> 做符号相等性比较，
+    /// 而非源文本字符串比较（<c>TypeSyntax.ToString</c> 仅返回源代码写法，
     /// 与 <see cref="ISymbol.ToDisplayString(SymbolDisplayFormat)"/> 的全限定格式不可比，会导致匹配失败）。
     /// </remarks>
     private static bool TryMatchByParameterTypes(
@@ -612,7 +611,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 获取接口及其所有基接口的语法节点
     /// </summary>
     /// <remarks>
-    /// 返回值已<strong>立即物化</strong>（见下方注释）：调用方拿到的是可重复枚举的快照。
+    /// 返回值已立即物化（见下方注释）：调用方拿到的是可重复枚举的快照。
     /// </remarks>
     public static IEnumerable<InterfaceDeclarationSyntax> GetAllBaseInterfaceSyntaxNodes(
         Compilation compilation,
@@ -1128,12 +1127,10 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 读取 <c>[SerializationMethod]</c> 的枚举名（<c>Json</c> / <c>Xml</c> / <c>FormUrlEncoded</c>）。
     /// </summary>
     /// <remarks>
-    /// 重要 [选项 1]：Roslyn 的 <c>TypedConstant.Value</c> 对枚举参数返回的是底层整数值，
-    /// 直接 <c>ToString()</c> 会得到 "0"/"1"/"2"。历史实现正是如此，导致生成器与 AOT007 中所有
-    /// <c>== "Xml"</c> / <c>== "FormUrlEncoded"</c> 比较全部失效（[SerializationMethod(Xml)] 声明的
-    /// 方法被当作 JSON 处理，AOT007 也不会触发）。
+    /// Roslyn 的 <c>TypedConstant.Value</c> 对枚举参数返回底层整数值，直接转字符串会得到 "0"/"1"/"2"，
+    /// 与成员名比较必然失效（[SerializationMethod(Xml)] 声明的方法会被当作 JSON 处理，AOT007 也不触发）。
     /// 此处经 <see cref="AttributeArgumentReader.GetEnumMemberName"/>（统一「特性参数读取」入口）按
-    /// **枚举成员常量值**反解枚举名，独立于成员定义顺序（消除历史手写 <c>switch(i)</c> 的顺序耦合）。
+    /// 枚举成员常量值反解枚举名，独立于成员定义顺序。
     /// </remarks>
     internal static string? ReadSerializationMethodName(AttributeData attr)
     {
@@ -1364,7 +1361,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     }
 
     /// <summary>
-    /// 读取 <c>[Token(Disabled = ...)]</c> 的显式取值（仅认命名参数字面量；未标注返回 null）。
+    /// 读取 <c>[Token]</c> 的 Disabled 显式取值（仅认命名参数字面量；未标注返回 null）。
     /// </summary>
     private static bool? GetTokenDisabled(AttributeData tokenAttr)
     {
@@ -1381,7 +1378,7 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 收集 <c>[Token]</c> 上显式设置的「令牌注入语义」参数名（HTTPCLIENT039 消息实参）。
     /// 仅统计注入语义（TokenType/TokenManagerKey/InjectionMode/Name/Scopes/Scheme/RequiresUserId）；
     /// <c>Disabled</c> 本身与 <c>Justification</c>（诊断豁免理由）不属注入语义，不计。
-    /// 位置构造参数（<c>[Token("UserAccessToken")]</c>）即显式 TokenType。
+    /// 位置构造参数（<c>[Token]</c> 的首个实参）即显式 TokenType。
     /// </summary>
     private static List<string> GetExplicitTokenInjectionParameterNames(AttributeData tokenAttr)
     {
@@ -1413,12 +1410,10 @@ internal static AttributeData? FindHttpMethodAttributeFromAttributes(ImmutableAr
     /// 判定 <c>[Token]</c> 是否显式传入了位置构造参数（即显式 TokenType）。
     /// </summary>
     /// <remarks>
-    /// 不能用 <c>AttributeData.ConstructorArguments.Length</c> 判定：主构造参数带默认值
-    /// （<c>TokenAttribute(string tokenType = TokenTypes.AccessToken)</c>），Roslyn 会把默认值
-    /// 填充进 <c>ConstructorArguments</c>，导致 <c>[Token(Disabled = true)]</c> 与
-    /// <c>[Token("UserAccessToken", Disabled = true)]</c> 在 AttributeData 上不可区分
-    /// （前者被误判为显式 TokenType ⇒ HTTPCLIENT039 误报）。
-    /// 因此优先走语法判定：仅 <c>ArgumentList</c> 中 <c>NameEquals == null</c> 的实参才算显式位置参数。
+    /// 不能用 <c>AttributeData.ConstructorArguments.Length</c> 判定：主构造参数带默认值（令牌类型默认取
+    /// <c>TokenTypes.AccessToken</c>），Roslyn 会把默认值填充进 <c>ConstructorArguments</c>，导致
+    /// 「仅设 Disabled」与「显式传令牌类型字符串 + Disabled」在 AttributeData 上不可区分（前者被误判为显式 TokenType）。
+    /// 因此优先走语法判定：<c>ArgumentList</c> 中不带命名等号的实参才算显式位置参数；
     /// 元数据来源（无语法）时保守回退：仅当构造实参与形参默认值不同才视为显式设置。
     /// </remarks>
     private static bool HasExplicitPositionalConstructorArgument(AttributeData tokenAttr)

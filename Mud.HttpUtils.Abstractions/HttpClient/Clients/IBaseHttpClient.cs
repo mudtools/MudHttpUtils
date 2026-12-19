@@ -68,7 +68,7 @@ public interface IBaseHttpClient
     /// <returns>异步可枚举的响应元素流。</returns>
     /// <remarks>
     /// Native AOT 注意：此重载使用开放泛型 JSON 反序列化，AOT 场景下须确保 <typeparamref name="TResult"/> 已在
-    /// <c>JsonSerializerContext</c> 中声明。推荐使用 <c>SendAsAsyncEnumerable(JsonTypeInfo&lt;TResult&gt;)</c> 重载。
+    /// <see cref="System.Text.Json.Serialization.JsonSerializerContext"/> 中声明；AOT 场景优先使用接收 JsonTypeInfo 的重载。
     /// </remarks>
     IAsyncEnumerable<TResult> SendAsAsyncEnumerable<TResult>(HttpRequestMessage request, object? jsonSerializerOptions = null, CancellationToken cancellationToken = default);
 

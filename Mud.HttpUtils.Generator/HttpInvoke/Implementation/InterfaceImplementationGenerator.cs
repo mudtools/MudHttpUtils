@@ -445,17 +445,9 @@ internal class InterfaceImplementationGenerator
     /// 在「当前编译 SyntaxTrees 已声明/引用的命名空间」中查找简单类型名。
     /// </summary>
     /// <remarks>
-    /// 收敛策略：仅对出现在语法树 <c>namespace</c> 声明中的命名空间执行
-    /// <see cref="Compilation.GetTypeByMetadataName(string)"/> 精确查找——该 API 为哈希查表，开销远低于
-    /// 递归遍历命名空间成员；且源码中实际使用的自定义类型所在命名空间必然出现在 SyntaxTrees 中。
-    /// 未命中时由调用方保底回退原全树递归，语义不变。
-    /// <para>
-    /// 命名空间名单按 Compilation 弱引用缓存（键亡即释，与 <see cref="_typeResolveCache"/> /
-    /// SemanticModelCache 同失效语义），修复两点——① N 个未命中快速路径的简单类型名原本各触发一次
-    /// 全 SyntaxTrees 扫描，现共享同一份名单；② 原枚举只识别块级
-    /// <see cref="NamespaceDeclarationSyntax"/>，文件级（C# 10 起主流写法 <c>namespace X;</c>）被漏掉，
-    /// 全部落到更贵的全树保底扫描。<see cref="BaseNamespaceDeclarationSyntax"/> 同时覆盖两者（判定语义不变）。
-    /// </para>
+    /// 收敛策略：仅对出现在语法树命名空间声明中的命名空间做 <see cref="Compilation.GetTypeByMetadataName(string)"/> 精确查找
+    /// （哈希查表，开销远低于递归遍历）；未命中时由调用方保底回退全树递归，语义不变。命名空间名单按 Compilation 弱引用缓存，
+    /// 使多个未命中快速路径共享同一份名单；<see cref="BaseNamespaceDeclarationSyntax"/> 同时覆盖块级与文件级声明。
     /// </remarks>
     private INamedTypeSymbol? FindTypeInSourceNamespaces(string typeName)
     {
@@ -514,14 +506,9 @@ internal class InterfaceImplementationGenerator
     /// 登记各片段生成器「按模式无条件发射」的成员名，供契约占位实现避让（避免 CS0111/CS0102）。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 这些成员与「接口是否声明」无关（例如 AppContext 模式的 <c>Current</c>/<c>BeginScope</c>、
-    /// 令牌模式的 <c>GetTokenAsync</c>），无法由符号侧推导；若不登记，占位实现会与其重名冲突。
-    /// </para>
-    /// <para>
-    /// 登记条件从宽：多登记只会少补一个占位成员，不会破坏编译；漏登记则会产生重复成员（编译错误）。
+    /// 这些成员与「接口是否声明」无关（如 AppContext 模式的 <c>Current</c>/<c>BeginScope</c>、令牌模式的 <c>GetTokenAsync</c>），
+    /// 无法由符号侧推导，漏登记即产生重复成员（编译错误）。登记条件从宽：多登记只会少补一个占位成员，不会破坏编译；
     /// 新增「无条件发射」成员时须同步本方法（另见 <see cref="GeneratorContext.ProvidedMemberNames"/>）。
-    /// </para>
     /// </remarks>
     private static void RegisterInfrastructureMembers(GeneratorContext context)
     {
@@ -991,7 +978,7 @@ internal class InterfaceImplementationGenerator
 
     /// <summary>
     /// 非幂等 HTTP 方法（POST/PATCH 等未在全局 RetryableHttpMethods 白名单中的方法）
-    /// 声明了 [Retry] 但未显式设置 <c>AllowNonIdempotent = true</c> 时发出 Warning：
+    /// 声明了 [Retry] 但未显式把 AllowNonIdempotent 置 true 时发出 Warning：
     /// 运行时重试将被静默跳过（保留超时与熔断）。
     /// </summary>
     private void ReportRetryNonIdempotentWithoutAllow(GeneratorContext context)
@@ -1041,7 +1028,7 @@ internal class InterfaceImplementationGenerator
     }
 
     /// <summary>
-    /// 方法级 <c>[Timeout(ms)]</c> 超过接口级 <c>[HttpClientApi(Timeout=秒)]</c> 声明的
+    /// 方法级 <c>[Timeout]</c> 的毫秒取值超过接口级 <c>[HttpClientApi]</c> 声明的秒级超时时发出 Warning ——
     /// HttpClient 超时时发出 Warning —— <c>HttpClient.Timeout</c> 是硬上限，会使 Polly 方法级超时永不触发。
     /// 仅在「方法级显式声明 <c>[Timeout]</c>」且「接口级 <c>Timeout</c> 显式声明」时报告（避免默认值场景误报）。
     /// </summary>
@@ -1089,21 +1076,12 @@ internal class InterfaceImplementationGenerator
     }
 
     /// <summary>
-    /// / 校验方法级 <c>[CircuitBreaker]</c> / <c>[Timeout]</c> 的特性参数取值域。
+    /// 校验方法级 <c>[CircuitBreaker]</c> / <c>[Timeout]</c> 的特性参数取值域。
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// 为何必须在生成器侧：Roslyn 从不实例化 Attribute，写在 Attribute <c>setter</c> 中的校验永不执行
-    /// （见 <see cref="Diagnostics.CircuitBreakerAttributeValueOutOfRange"/> 备注）。本方法是这两类特性唯一可行的
-    /// 编译期防线，把「运行期静默降级」前移为「构建失败」。
-    /// </para>
-    /// <para>
-    /// 取值口径：一律经 <see cref="AttributeDataHelper.GetIntValuePreferNamed"/>（命名参数优先），
-    /// 与 <c>MethodAnalyzer</c> 的分析口径逐位一致 —— 否则会出现「生成器按 5 校验、生成代码按 200 生效」的口径分裂。
-    /// </para>
-    /// <para>
-    /// 位置：以特性语法节点为诊断位置（IDE 可直接定位到 <c>[CircuitBreaker(...)]</c> 行）。
-    /// </para>
+    /// Roslyn 从不实例化 Attribute，写在 setter 中的校验永不执行，故生成器是这两类特性唯一可行的编译期防线
+    /// （把「运行期静默降级」前移为「构建失败」）。取值口径一律经 <see cref="AttributeDataHelper.GetIntValuePreferNamed"/>
+    /// （命名参数优先），与 <c>MethodAnalyzer</c> 逐位一致；诊断位置取特性语法节点。
     /// </remarks>
     private void ReportResilienceAttributeValueRangeViolations(GeneratorContext context)
     {
@@ -1172,7 +1150,7 @@ internal class InterfaceImplementationGenerator
 
     /// <summary>
     /// <c>[Timeout]</c> 有效值必须为正毫秒数（Error，<c>HTTPCLIENT027</c>）。
-    /// 不误报「未声明 <c>[Timeout]</c>」（该情形表示 <c>MethodTimeoutEnabled = false</c>）。
+    /// 不误报「未声明 <c>[Timeout]</c>」（该情形表示方法级超时未启用）。
     /// </summary>
     private void ReportTimeoutRangeViolation(IMethodSymbol method, ImmutableArray<AttributeData> attributes)
     {

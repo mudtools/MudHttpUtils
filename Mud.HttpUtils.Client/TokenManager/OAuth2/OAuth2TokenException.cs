@@ -12,7 +12,7 @@ namespace Mud.HttpUtils;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 继承自 <see cref="InvalidOperationException"/>——既有 <c>catch (InvalidOperationException)</c> 兼容；
+/// 继承自 <see cref="InvalidOperationException"/>，既有的按基类捕获逻辑保持兼容；
 /// 需要精确处理时按 <see cref="ErrorCode"/> 区分：
 /// <c>invalid_grant</c>（refresh_token 被消费/过期/撤销，应清除回退）与
 /// <c>invalid_client</c>（配置错误，清除无意义）等。

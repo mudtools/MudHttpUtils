@@ -18,14 +18,8 @@ internal static class StringEscapeHelper
     /// <param name="value">原始字符串（允许为 null，按空串处理）。</param>
     /// <returns>转义后的字符串；<paramref name="value"/> 为 null 时返回空串（绝不返回 null）。</returns>
     /// <remarks>
-    /// [Phase4 修复 5.1] 两处修正：
-    /// <list type="number">
-    ///   <item>参数与返回语义一致化：原实现在 <paramref name="value"/> 为 null 时
-    ///   <c>return value;</c> 会<strong>返回 null</strong>（违反非空返回契约，调用方产出的字面量会静默变空）；
-    ///   现明确返回 <see cref="string.Empty"/>。</item>
-    ///   <item>参数放宽为 <c>string?</c>：调用点普遍传入「可能为 null 的令牌键/内容类型」，
-    ///   原签名迫使调用方在无实际校验意义处添加 <c>!</c>，或产生 CS8604 噪声。</item>
-    /// </list>
+    /// 非空返回契约：null 与空串一律返回 <see cref="string.Empty"/>（不返回传入值本身）；
+    /// 参数类型放宽为 <c>string?</c>，免得调用方为「可能为 null 的令牌键 / 内容类型」添加无意义的 <c>!</c>。
     /// </remarks>
     public static string EscapeString(string? value)
     {

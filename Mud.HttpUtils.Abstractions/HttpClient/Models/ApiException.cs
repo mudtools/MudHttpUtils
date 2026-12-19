@@ -13,26 +13,9 @@ namespace Mud.HttpUtils;
 /// 表示 HTTP API 调用失败时抛出的异常。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 当 HTTP 响应的状态码表示错误（4xx 或 5xx）时，如果方法未标记
-/// <c>AllowAnyStatusCodeAttribute</c>（定义于 Attributes 程序集）且返回类型不是 <see cref="Response{T}"/>，
-/// 则会抛出此异常。
-/// </para>
+/// 当 HTTP 响应的状态码表示错误（4xx 或 5xx）时，若方法未标记 <c>AllowAnyStatusCodeAttribute</c> 且返回类型不是 <see cref="Response{T}"/>，则抛出此异常。
+/// 异常携带状态码、请求 URI 与响应内容；敏感内容可由异常擦除钩子清除。
 /// </remarks>
-/// <example>
-/// <code>
-/// try
-/// {
-///     var user = await api.GetUserAsync(1);
-/// }
-/// catch (ApiException ex)
-/// {
-///     Console.WriteLine($"请求失败: {ex.StatusCode}");
-///     Console.WriteLine($"请求URI: {ex.RequestUri}");
-///     Console.WriteLine($"错误内容: {ex.Content}");
-/// }
-/// </code>
-/// </example>
 public class ApiException : HttpRequestException
 {
     /// <summary>

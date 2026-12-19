@@ -53,13 +53,13 @@ internal static class ReturnTypeSupport
         IsAsyncEnumerable(returnType);
 
     /// <summary>
-    /// 判断返回类型是否为 <c>IAsyncEnumerable&lt;T&gt;</c>。
+    /// 判断返回类型是否为 IAsyncEnumerable&lt;T&gt;。
     /// </summary>
     public static bool IsAsyncEnumerable(ITypeSymbol returnType) =>
         returnType is INamedTypeSymbol { Name: "IAsyncEnumerable" } named && named.TypeArguments.Length == 1;
 
     /// <summary>
-    /// 提取 <c>IAsyncEnumerable&lt;T&gt;</c> 的元素类型 <c>T</c> 的显示名（非该方法参数时返回 <c>null</c>）。
+    /// 提取 IAsyncEnumerable&lt;T&gt; 的元素类型 <c>T</c> 的显示名（非该方法参数时返回 <c>null</c>）。
     /// </summary>
     public static string? GetAsyncEnumerableElementType(ITypeSymbol returnType) =>
         IsAsyncEnumerable(returnType)

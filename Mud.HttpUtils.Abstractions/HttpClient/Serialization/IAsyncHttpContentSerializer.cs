@@ -11,14 +11,8 @@ namespace Mud.HttpUtils;
 /// 异步 HTTP 内容构造扩展点：签名 / 取凭据需在内容就绪前完成的场景（如支付报文签名）。
 /// </summary>
 /// <remarks>
-/// <para>
-/// 同步契约 <see cref="IHttpContentSerializer.ToHttpContent{T}"/> 无法表达"签名在报文体内、取密钥异步"的
-/// 构造顺序；实现本接口后，运行期执行器在发送前探测并优先走异步路径（生成代码不感知，内容构造在
-/// 运行期完成）。未注册时逐字节保持既有同步行为。
-/// </para>
-/// <para>
-/// 继承 <see cref="IHttpContentSerializer"/>：既有实现零改动，仅新实现需额外提供异步成员。
-/// </para>
+/// 用于签名、取凭据需在内容就绪前完成的场景：运行期执行器在发送前探测并优先走异步路径，未注册时保持既有同步行为。
+/// 继承 <see cref="IHttpContentSerializer"/>，既有实现零改动，仅新实现需额外提供异步成员。
 /// </remarks>
 public interface IAsyncHttpContentSerializer : IHttpContentSerializer
 {

@@ -10,12 +10,11 @@ using System.Collections.Concurrent;
 namespace Mud.HttpUtils;
 
 /// <summary>
-/// 令牌明文缓存告警的容器级去重闸门（CR-03）。
+/// 令牌明文缓存告警的容器级去重闸门。
 /// </summary>
 /// <remarks>
-/// 每个容器注册一个实例（Singular 单例），按管理器类型只告警一次；随容器生命周期消亡。
-/// 相较此前的进程级静态去重（<c>static ConcurrentDictionary&lt;Type,byte&gt;</c>），可避免
-/// "第二个/后续容器不再告警"的漏报问题（E-1）。类型本身无静态可变字段。
+/// 每个容器一个单例，按管理器类型只告警一次，随容器生命周期消亡；因此多个容器各自都会告警，
+/// 不存在进程级静态去重时"后续容器漏报"的问题。类型内无可变静态字段。
 /// </remarks>
 internal sealed class TokenCacheWarningGate
 {

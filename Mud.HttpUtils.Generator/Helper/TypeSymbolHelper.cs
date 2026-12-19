@@ -617,7 +617,7 @@ internal static class TypeSymbolHelper
     /// 注意：不通过 <see cref="INamespaceSymbol"/> 校验命名空间。
     /// 在 <c>ForAttributeWithMetadataName</c> 的 transform 上下文中，Roslyn 返回的
     /// <c>INamedTypeSymbol.ContainingNamespace</c> 可能是全局命名空间而非实际命名空间
-    /// （<c>IsGlobalNamespace == true</c>），导致命名空间检查不可靠。
+    /// （全局命名空间标记为 true 时），导致命名空间检查不可靠。
     /// 此处仅通过类型名 + 类型参数数量判断，与 Roslyn 源生成器上下文兼容。
     /// </remarks>
     public static bool IsAsyncType(ITypeSymbol typeSymbol)

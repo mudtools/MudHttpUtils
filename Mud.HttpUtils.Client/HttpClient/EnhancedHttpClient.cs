@@ -18,16 +18,12 @@ namespace Mud.HttpUtils;
 
 /// <summary>提供 JSON/XML 序列化与文件下载的客户端基类。</summary>
 /// <remarks>
-/// 覆盖请求发送、响应反序列化、拦截器、日志、加密解密与 URL 校验；子类通常只提供加密提供程序。
-/// 实例生命周期由创建方管理，经工厂获取时同名的客户端实例会被复用。
+/// 覆盖请求发送、响应反序列化、拦截器、日志、加解密与 URL 校验；生命周期由创建方管理，经工厂获取的同名实例会被复用。
 /// </remarks>
 /// <example>
 /// <code>
 /// public sealed class MyHttpClient : EnhancedHttpClient
-/// {
-///     public MyHttpClient(HttpClient httpClient, ILogger logger)
-///         : base(httpClient, logger) { }
-/// }
+/// { public MyHttpClient(HttpClient httpClient, ILogger logger) : base(httpClient, logger) { } }
 /// </code>
 /// </example>
 /// <seealso cref="IEnhancedHttpClient"/>

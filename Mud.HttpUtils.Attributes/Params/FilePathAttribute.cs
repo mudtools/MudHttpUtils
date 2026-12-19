@@ -16,11 +16,7 @@ namespace Mud.HttpUtils.Attributes;
 /// 下载可用 <see cref="Overwrite"/> 控制覆盖，并通过签名中的 <see cref="IProgress{T}"/> 参数接收进度。
 /// </remarks>
 /// <example>
-/// [Post("/api/upload")]
 /// Task&lt;UploadResult&gt; UploadAsync([FilePath] string filePath);
-///
-/// [Get("/api/files/{id}")]
-/// Task DownloadAsync(int id, [FilePath(Overwrite = false)] string savePath);
 /// </example>
 [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Property, AllowMultiple = false)]
 public sealed class FilePathAttribute : Attribute

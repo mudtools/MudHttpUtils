@@ -81,13 +81,8 @@ public sealed class GeneratedClientOptions : IEnhancedClientConfig
     /// </summary>
     /// <value>应用上下文实例。默认模式下为必需（为 null 时工厂委托抛出异常），因为 <see cref="IMudAppContext"/> 没有通用默认实现。</value>
     /// <remarks>
-    /// <para>
-    /// 仅用于源生成的默认模式接口（未声明 <c>TokenManager</c> 或 <c>HttpClient</c> 包装类型）。
-    /// 消费方需自行构造 <see cref="IMudAppContext"/> 实现并赋值。
-    /// </para>
-    /// <para>
+    /// 仅用于源生成的默认模式接口（未声明 <c>TokenManager</c> 或 <c>HttpClient</c> 包装类型）；消费方需自行构造实现并赋值。
     /// HttpClient / TokenManager 模式接口不通过 ModuleInitializer 注册，此属性对它们无意义。
-    /// </para>
     /// </remarks>
     public IMudAppContext? AppContext { get; set; }
 

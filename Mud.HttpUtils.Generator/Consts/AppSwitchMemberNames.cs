@@ -25,8 +25,8 @@ internal static class AppSwitchMemberNames
     public const string SwitchTo = "SwitchTo";
 
     /// <summary>
-    /// 两个重载共享的方法名：受信实例面 <c>BeginScope(IMudAppContext)</c> 与
-    /// 不可信 appKey 面 <c>BeginScope(string)</c>（后者已标 <c>[Obsolete]</c>，与 <c>UseAppScope</c> 逐行等价）。
+    /// 两个重载共享的方法名：受信实例面接收 <c>IMudAppContext</c>，不可信 appKey 面接收字符串 appKey
+    /// （后者已标 <c>[Obsolete]</c>，与 <c>UseAppScope</c> 逐行等价）。
     /// </summary>
     public const string BeginScope = "BeginScope";
 

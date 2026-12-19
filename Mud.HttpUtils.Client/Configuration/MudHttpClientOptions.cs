@@ -15,14 +15,7 @@ namespace Mud.HttpUtils;
 /// </remarks>
 /// <example>
 /// <code>
-/// "Clients": {
-/// "MyApi": {
-/// "BaseAddress": "https://api.example.com",
-/// "TimeoutSeconds": 30,
-/// "DefaultHeaders": { "X-Api-Key": "my-api-key" },
-/// "AllowCustomBaseUrls": false
-/// }
-/// }
+/// "MyApi": { "BaseAddress": "https://api.example.com", "TimeoutSeconds": 30, "AllowCustomBaseUrls": false }
 /// </code>
 /// </example>
 public class MudHttpClientOptions

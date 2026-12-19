@@ -128,16 +128,10 @@ public class HttpClientInvalidUrlTemplateCodeFixProvider : CodeFixProvider
     /// </summary>
     /// <remarks>
     /// <para>
-    /// [Phase1 修复 1.3 / 审查 4.3] 历史实现存在两个缺陷：
-    /// <list type="number">
-    ///   <item>未闭合的 <c>{</c> 走 <c>continue</c> 被<strong>直接删除</strong>，
-    ///   但注释与随后的「补齐未闭合的 {」循环都表明预期是<strong>补上 <c>}</c></strong>——
-    ///   该补齐循环因为位置从未入栈而成为死代码；</item>
-    ///   <item>删除 <c>{</c> 会把 <c>/users/{id</c> 变成 <c>/users/id</c>，
-    ///   路由从「占位符」静默变成「字面量段」，属语义破坏（比语法错误更危险）。</item>
-    /// </list>
-    /// 现改为「左花括号一律补齐、右花括号无配对时丢弃」：
-    /// <c>/users/{id</c> → <c>/users/{id}</c>，<c>/users/id}</c> → <c>/users/id</c>。
+    /// 左花括号一律补齐、右花括号无配对时丢弃，使占位符在修复后保持为占位符。
+    /// </para>
+    /// <para>
+    /// 若直接删除未闭合的左花括号，占位符会被静默降级为字面量路径段，语义破坏比语法错误更难发现。
     /// </para>
     /// </remarks>
     private static string FixBraceMismatch(string urlValue)
@@ -201,8 +195,8 @@ public class HttpClientInvalidUrlTemplateCodeFixProvider : CodeFixProvider
     /// 用修复后的 URL 文本替换特性上的字符串字面量。
     /// </summary>
     /// <remarks>
-    /// 使用 <c>await</c> 而非 <c>GetSyntaxRootAsync(...).Result</c>：
-    /// 后者在 IDE 的 UI 线程（含同步上下文）上会与 Roslyn 内部的异步续体互等而<strong>死锁</strong>，
+    /// 使用 <c>await</c> 而非同步阻塞地读取语法树根：
+    /// 后者在 IDE 的 UI 线程（含同步上下文）上会与 Roslyn 内部的异步续体互等而死锁，
     /// 表现为「点灯泡后 IDE 卡死」。CodeAction 的回调本身是异步委托，无同步返回的必要。
     /// </remarks>
     private static async Task<Document> ReplaceUrlLiteralAsync(
